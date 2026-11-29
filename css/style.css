@@ -910,10 +910,10 @@ body[data-view="docreader"] #app { max-width: none; }
 }
 /* 라운드 한정 임시 형광펜 마크(카드에 저장되는 영구 하이라이트와 구분되게 밑줄 점선) */
 .face-body mark.shl {
-  background: color-mix(in srgb, var(--amber) 36%, transparent);
-  color: inherit; border-radius: 2px; padding: 0 1px;
+  background: color-mix(in srgb, #f6dd85 58%, transparent); /* 로고 파스텔 노랑 */
+  color: inherit; border-radius: 3px; padding: 0 1px;
   box-decoration-break: clone; -webkit-box-decoration-break: clone;
-  border-bottom: 1.5px dashed color-mix(in srgb, var(--amber) 70%, var(--ink));
+  border-bottom: 1.5px dashed color-mix(in srgb, #ecc84f 75%, var(--ink));
   cursor: pointer;
 }
 /* 선택 시 떠오르는 '강조' 버튼 */
@@ -1641,10 +1641,10 @@ body[data-view="study"] #app { padding-bottom: clamp(16px, 3vw, 28px); }
   padding-bottom: 6px;
 }
 .hm { width: 15px; height: 15px; border-radius: 4.5px; background: var(--ivory-deep); }
-.hm.l1 { background: var(--lime-200); }
-.hm.l2 { background: var(--lime-300); }
-.hm.l3 { background: var(--sage-400); }
-.hm.l4 { background: var(--olive-600); }
+.hm.l1 { background: var(--olive-700); }  /* 1–30 진한 초록 */
+.hm.l2 { background: var(--lime-300); }   /* 31–60 연한 초록 */
+.hm.l3 { background: #e2b85a; }           /* 61–80 골드 */
+.hm.l4 { background: var(--rose-500); }   /* 81+ 로즈 (최고 기록) */
 .hm.today { box-shadow: 0 0 0 1.6px var(--paper), 0 0 0 3.2px var(--rose-500); }
 .heatmap-legend {
   display: flex; align-items: center; gap: 4px;
@@ -1671,6 +1671,40 @@ body[data-view="study"] #app { padding-bottom: clamp(16px, 3vw, 28px); }
 }
 .hm-tip[hidden] { display: none; }
 .hm { cursor: pointer; }
+
+/* ── 주간 복습량 막대 ── */
+.weekly-card {
+  margin-top: 16px;
+  padding: 18px 20px 14px;
+  border-radius: var(--r-lg, 18px);
+  background: var(--card, var(--paper));
+  border: 1px solid var(--edge);
+}
+.wk-sub { font-size: 13px; color: var(--ink-3); font-weight: 600; }
+.wk-delta { font-weight: 700; margin-left: 2px; }
+.wk-delta.up { color: var(--olive-700); }
+.wk-delta.down { color: var(--rose-600); }
+.weekly-bars { display: flex; align-items: flex-end; gap: 8px; height: 132px; margin-top: 14px; }
+.wk-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; height: 100%; }
+.wk-bar-wrap { flex: 1; width: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 3px; }
+.wk-val { font-size: 11px; font-weight: 700; color: var(--olive-700); line-height: 1; }
+.wk-bar { width: 72%; max-width: 30px; min-height: 0; border-radius: 6px 6px 3px 3px;
+  background: color-mix(in srgb, var(--lime-300) 85%, var(--olive-600)); transition: height .3s ease; }
+.wk-col.now .wk-bar { background: var(--rose-500); }
+.wk-col.now .wk-val { color: var(--rose-600); }
+.wk-label { font-size: 10.5px; color: var(--ink-3); white-space: nowrap; }
+
+/* ── 이미지 확대(라이트박스) ── */
+.img-lightbox {
+  position: fixed; inset: 0; z-index: 2000;
+  display: grid; place-items: center;
+  padding: 24px; background: rgba(22,18,15,.84);
+  cursor: zoom-out; animation: lb-in .14s ease;
+}
+.img-lightbox[hidden] { display: none; }
+.img-lightbox img { max-width: 94vw; max-height: 92vh; border-radius: 10px; box-shadow: 0 14px 48px rgba(0,0,0,.5); }
+@keyframes lb-in { from { opacity: 0; } to { opacity: 1; } }
+.note-img { cursor: zoom-in; }
 
 /* ══════════ 토끼 마스코트 ══════════ */
 .bunny-sprite {
