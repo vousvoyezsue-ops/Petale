@@ -4680,6 +4680,37 @@
       <div class="stat-tile t5" style="--i:4"><span class="glyph">${icon("i-target")}</span><div><b>${retention == null ? "—" : retention + "%"}</b><span>${t("stats.retention")}</span></div></div>`;
 
     renderHeatmap();
+    renderWeekly();
+  }
+
+  // 주간 복습량 — 최근 10주 동안 매주 넘긴 카드 수를 막대로 비교
+  function renderWeekly() {
+    const rev = Store.state.reviews;
+    const WEEKS = 10;
+    const monday = (ms) => { const x = new Date(ms); const day = (x.getDay() + 6) % 7; x.setDate(x.getDate() - day); x.setHours(0, 0, 0, 0); return x; };
+    const thisMon = monday(Date.now());
+    const weeks = [];
+    for (let i = WEEKS - 1; i >= 0; i--) {
+      const ws = new Date(thisMon); ws.setDate(ws.getDate() - 7 * i);
+      let total = 0;
+      for (let k = 0; k < 7; k++) { const d = new Date(ws); d.setDate(d.getDate() + k); total += rev[Store.todayKey(d.getTime())] || 0; }
+      weeks.push({ ws, total });
+    }
+    const max = Math.max(1, ...weeks.map(w => w.total));
+    const lbl = (ws) => `${ws.getMonth() + 1}/${ws.getDate()}`;
+    $("#weeklyBars").innerHTML = weeks.map((w, i) => {
+      const h = w.total ? Math.max(6, Math.round((w.total / max) * 100)) : 0;
+      const isNow = i === weeks.length - 1;
+      return `<div class="wk-col${isNow ? " now" : ""}">
+        <div class="wk-bar-wrap"><span class="wk-val">${w.total || ""}</span><span class="wk-bar" style="height:${h}%"></span></div>
+        <span class="wk-label">${lbl(w.ws)}</span></div>`;
+    }).join("");
+    const thisW = weeks[weeks.length - 1].total;
+    const lastW = weeks.length > 1 ? weeks[weeks.length - 2].total : 0;
+    const diff = thisW - lastW;
+    const arrow = diff > 0 ? "▲" : diff < 0 ? "▼" : "–";
+    $("#weeklySub").innerHTML = t("stats.weeklySub", { n: thisW }) +
+      (lastW ? ` <span class="wk-delta ${diff >= 0 ? "up" : "down"}">${arrow} ${Math.abs(diff)}</span>` : "");
   }
 
   function renderHeatmap() {
@@ -4701,10 +4732,10 @@
       const count = rev[key] || 0;
       const future = d > now;
       let lvl = 0;
-      if (count >= 1) lvl = 1;
-      if (count >= 5) lvl = 2;
-      if (count >= 15) lvl = 3;
-      if (count >= 30) lvl = 4;
+      if (count >= 1) lvl = 1;   // 1–30
+      if (count >= 31) lvl = 2;  // 31–60
+      if (count >= 61) lvl = 3;  // 61–80
+      if (count >= 81) lvl = 4;  // 81+
       const tip = future ? "" : t("stats.hmTip", { n: count, date: dateFmt.format(d) });
       cells.push(`<i class="hm l${lvl} ${key === todayStr ? "today" : ""}"
         style="${future ? "visibility:hidden" : ""}"
@@ -4769,6 +4800,24 @@
     hm.addEventListener("scroll", hide, { passive: true });
     // 모바일 탭 지원
     hm.addEventListener("click", (e) => { const c = e.target.closest(".hm[data-tip]"); if (c) { show(c); setTimeout(hide, 1600); } });
+  })();
+
+  // 메모(notes) 이미지 클릭 → 확대 보기(라이트박스). 어디서 렌더되든 위임으로 처리.
+  (function initImageLightbox() {
+    const ov = document.createElement("div");
+    ov.className = "img-lightbox"; ov.hidden = true;
+    ov.innerHTML = `<img alt="">`;
+    document.body.appendChild(ov);
+    const imgEl = ov.querySelector("img");
+    const close = () => { ov.hidden = true; imgEl.removeAttribute("src"); };
+    ov.addEventListener("click", close);
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !ov.hidden) close(); });
+    document.addEventListener("click", (e) => {
+      const img = e.target.closest("img.note-img");
+      if (!img || !img.getAttribute("src")) return;
+      imgEl.src = img.src;
+      ov.hidden = false;
+    });
   })();
 
   /* ══════════ 내보내기 / 가져오기 (백업) ══════════ */
