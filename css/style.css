@@ -1641,10 +1641,11 @@ body[data-view="study"] #app { padding-bottom: clamp(16px, 3vw, 28px); }
   padding-bottom: 6px;
 }
 .hm { width: 15px; height: 15px; border-radius: 4.5px; background: var(--ivory-deep); }
-.hm.l1 { background: var(--olive-700); }  /* 1–30 진한 초록 */
-.hm.l2 { background: var(--lime-300); }   /* 31–60 연한 초록 */
-.hm.l3 { background: #e2b85a; }           /* 61–80 골드 */
-.hm.l4 { background: var(--rose-500); }   /* 81+ 로즈 (최고 기록) */
+/* 그라디언트 램프: 초록 → 골드 → 로즈 (적음 → 많음) */
+.hm.l1 { background: #bcd486; }  /* 1–30 */
+.hm.l2 { background: #dcc96a; }  /* 31–60 */
+.hm.l3 { background: #dd9f6a; }  /* 61–80 */
+.hm.l4 { background: #cf7b93; }  /* 81+ */
 .hm.today { box-shadow: 0 0 0 1.6px var(--paper), 0 0 0 3.2px var(--rose-500); }
 .heatmap-legend {
   display: flex; align-items: center; gap: 4px;
