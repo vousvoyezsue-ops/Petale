@@ -1325,7 +1325,7 @@ button.sel-opt:hover { border-color: var(--rose-600); }
   display: flex; flex-direction: column;
   align-items: center; justify-content: center;
   gap: 4px;
-  padding: 46px 42px;
+  padding: 62px 42px 46px; /* 윗부분은 제목·배지 줄만큼 띄워 질문과 안 겹치게 */
   border-radius: var(--r-xl);
   border: 1px solid transparent;
   text-align: center;
@@ -1417,7 +1417,7 @@ body[data-view="study"] #app { padding-bottom: clamp(16px, 3vw, 28px); }
 .ac-notes .note-text { white-space: pre-wrap; }
 .ac-notes .note-img {
   display: block;
-  margin-top: 10px;
+  margin: 10px auto 0; /* 한 장일 때 가운데 정렬 (그리드는 아래서 margin:0 으로 덮어씀) */
   max-width: 100%;
   max-height: 46vh;
   border-radius: 10px;
