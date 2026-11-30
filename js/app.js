@@ -4159,14 +4159,20 @@
     }
     const text = revealed ? card.back : card.front;
     const imgId = revealed ? card.backImageId : card.frontImageId;
-    // 서식(굵게/밑줄/색상/하이라이트) 표시 — 어떤 출처(로컬/공유 다운로드)든 항상 새니타이즈해서 렌더링
-    host.innerHTML = sanitizeRichHTML(text);
-    if (imgId && Store.getMedia(imgId)) {
-      const img = document.createElement("img");
-      img.className = "face-img";
-      img.src = Store.getMedia(imgId);
-      img.alt = "";
-      host.appendChild(img);
+    const imgSrc = imgId ? Store.getMedia(imgId) : null;
+    const safe = sanitizeRichHTML(text);
+    const hasText = !!String(text || "").replace(/<[^>]*>/g, "").replace(/&nbsp;/gi, " ").trim();
+    // 텍스트와 이미지가 함께 있으면 한 묶음으로 — 넓은 화면은 양옆, 좁은 화면은 위아래(이미지 축소)로 CSS가 배치
+    if (imgSrc && hasText) {
+      host.innerHTML = `<div class="face-withimg"><div class="face-txt">${safe}</div><img class="face-img" src="${imgSrc}" alt=""></div>`;
+    } else {
+      host.innerHTML = safe;
+      if (imgSrc) {
+        const img = document.createElement("img");
+        img.className = "face-img";
+        img.src = imgSrc; img.alt = "";
+        host.appendChild(img);
+      }
     }
   }
 

@@ -1013,6 +1013,16 @@ body[data-view="docreader"] #app { max-width: none; }
   border-radius: 12px;
   object-fit: contain;
 }
+/* 텍스트+이미지 묶음 — 기본(좁은 화면)은 위아래로, 이미지는 작게 줄여 함께 보이게 */
+.face-withimg { display: flex; flex-direction: column; align-items: center; gap: 12px; width: 100%; }
+.face-withimg .face-txt { width: 100%; min-width: 0; }
+.answer-card .face-withimg .face-img { margin: 0; max-height: 32vh; }
+/* 넓은 화면(학습 카드): 텍스트 왼쪽 · 이미지 오른쪽으로 양옆 배치 */
+@media (min-width: 680px) {
+  .answer-card.has-img .face-withimg { flex-direction: row; align-items: center; gap: 22px; text-align: left; }
+  .answer-card.has-img .face-withimg .face-txt { flex: 1 1 0; }
+  .answer-card.has-img .face-withimg .face-img { flex: 0 0 auto; max-width: 48%; max-height: 52vh; }
+}
 .face-hint {
   display: inline-flex; align-items: center; gap: 6px;
   font-size: 12px; font-weight: 500;
