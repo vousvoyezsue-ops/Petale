@@ -1463,6 +1463,7 @@ body[data-view="study"] #app { padding-bottom: clamp(16px, 3vw, 28px); }
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: 8px; margin-top: 10px;
+  align-items: center; /* 키 다른 사진끼리 세로 중앙 정렬 — 짧은 사진이 가운데 오게 */
 }
 .note-img-grid .note-img { margin: 0 !important; max-height: 42vh; object-fit: contain; }
 .ac-divider {
