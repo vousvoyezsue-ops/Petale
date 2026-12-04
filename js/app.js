@@ -2654,8 +2654,9 @@
     if (to === cardType) return;
     // 형식 전환 시 입력한 내용을 넘긴다(빈 쪽만 채워 기존 입력 보존).
     if (to === "cloze" && richIsEmpty($("#clozeInput")) && !richIsEmpty($("#cardFrontInput"))) {
+      // 내용만 넘기고 빈칸({{c1::}})은 자동으로 넣지 않는다 — 사용자가 직접 빈칸을 친다
       const f = getRich($("#cardFrontInput"));
-      const seed = richIsEmpty($("#cardBackInput")) ? f : `${f} {{c1::${getRich($("#cardBackInput"))}}}`;
+      const seed = richIsEmpty($("#cardBackInput")) ? f : `${f} ${getRich($("#cardBackInput"))}`;
       setRich($("#clozeInput"), seed);
     } else if (to === "basic" && richIsEmpty($("#cardFrontInput")) && !richIsEmpty($("#clozeInput"))) {
       setRich($("#cardFrontInput"), clozeStrip(getRich($("#clozeInput"))));
