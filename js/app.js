@@ -4451,12 +4451,35 @@
     (session.hl[card.id] = session.hl[card.id] || {})[key] = html;
   }
   studyHlBtn.addEventListener("mousedown", (e) => e.preventDefault()); // 선택 유지
+  // 선택 범위와 겹치는 '텍스트 노드'만 각각 <mark>로 감싼다 — 여러 줄·목록·표·서식을
+  // 가로질러도 블록 구조를 그대로 둬서 형식이 안 깨지게. (extractContents가 DOM을 뭉개던 문제 해결)
+  function highlightRange(range, face) {
+    if (!range || range.collapsed) return;
+    const scope = face || range.commonAncestorContainer;
+    const rootEl = scope.nodeType === 1 ? scope : scope.parentNode;
+    const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT, null);
+    const nodes = [];
+    let n;
+    while ((n = walker.nextNode())) {
+      if (!n.nodeValue || !n.nodeValue.trim()) continue;
+      if (n.parentElement && n.parentElement.closest("mark.shl")) continue; // 이미 강조됨
+      if (range.intersectsNode(n)) nodes.push(n);
+    }
+    if (!nodes.length && range.startContainer.nodeType === 3) nodes.push(range.startContainer);
+    for (const tn of nodes) {
+      let s = 0, e = tn.nodeValue.length;
+      if (tn === range.startContainer) s = range.startOffset;
+      if (tn === range.endContainer) e = range.endOffset;
+      if (s >= e) continue;
+      const r = document.createRange();
+      r.setStart(tn, s); r.setEnd(tn, e);
+      const mark = document.createElement("mark"); mark.className = "shl";
+      try { r.surroundContents(mark); } catch { /* 이 노드는 건너뜀 */ }
+    }
+  }
   studyHlBtn.addEventListener("click", () => {
     const sel = selText(); const face = studyFaceOfSel(sel); if (!face) return;
-    const range = sel.getRangeAt(0);
-    const mark = document.createElement("mark"); mark.className = "shl";
-    try { range.surroundContents(mark); }
-    catch { mark.appendChild(range.extractContents()); range.insertNode(mark); }
+    highlightRange(sel.getRangeAt(0), face);
     sel.removeAllRanges();
     saveFaceHL(face);
     hideHlBtn();
