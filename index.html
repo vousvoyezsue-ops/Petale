@@ -969,6 +969,14 @@
         <span data-i18n="cardModal.front"></span>
         <div class="rich-field" id="cardFrontInput" contenteditable="true" data-i18n-placeholder="cardModal.frontPh"></div>
       </label>
+      <div class="note-image-row">
+        <button type="button" class="btn ghost sm" id="frontImgBtn" data-i18n="cardModal.addImage"></button>
+        <input type="file" id="frontImgFile" accept="image/*" hidden>
+        <div class="note-image-preview hidden" id="frontImgPreview">
+          <img id="frontImgThumb" alt="">
+          <button type="button" class="note-image-remove" id="frontImgRemove" data-i18n-title="cardModal.removeImage" title="remove">✕</button>
+        </div>
+      </div>
       <label class="field">
         <span data-i18n="cardModal.back"></span>
         <div class="rich-field" id="cardBackInput" contenteditable="true" data-i18n-placeholder="cardModal.backPh"></div>
