@@ -719,7 +719,7 @@ const Store = (() => {
       const sibs = noteSiblings(base).filter(c => c.id !== base.id);
       if (sibs.length) { const kill = new Set(sibs.map(c => c.id)); tomb([...kill]); state.cards = state.cards.filter(c => !kill.has(c.id)); }
       Object.assign(base, { type: "basic", front, back: back || "", mtime: now });
-      ["notes", "noteImageId", "noteImageIds", "backImageId", "section", "cardScale", "imageScale"].forEach(k => { if (k in payload) base[k] = payload[k]; });
+      ["notes", "noteImageId", "noteImageIds", "backImageId", "frontImageId", "section", "cardScale", "imageScale"].forEach(k => { if (k in payload) base[k] = payload[k]; });
       delete base.clozeIndex; delete base.clozeNoteId;
     }
     gcMedia();
