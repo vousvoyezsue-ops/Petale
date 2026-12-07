@@ -2898,6 +2898,22 @@
     e.stopImmediatePropagation();
     pasteToBackImage(hit);
   });
+  async function pasteToFrontImage(hit) {
+    try {
+      let f = hit.file;
+      if (!f && hit.dataUrl) { const r = await fetch(hit.dataUrl); const b = await r.blob(); f = new File([b], "paste", { type: b.type }); }
+      frontImageData = await fileToNoteDataURL(f);
+      renderFrontImagePreview();
+    } catch { toast(t("toast.imageFail")); }
+  }
+  // 질문 칸에 이미지 붙여넣기(Ctrl+V) → 앞면(질문) 이미지로 첨부
+  $("#cardFrontInput").addEventListener("paste", (e) => {
+    const hit = pickPasteImage(e);
+    if (!hit) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    pasteToFrontImage(hit);
+  });
 
   $("#cardForm").addEventListener("submit", (e) => {
     const notes = getRich($("#cardNotesInput"));
