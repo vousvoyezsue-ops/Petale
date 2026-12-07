@@ -2700,6 +2700,8 @@
     renderNoteImagePreview();
     backImageData = card?.backImageId ? (Store.getMedia(card.backImageId) || null) : null;
     renderBackImagePreview();
+    frontImageData = card?.frontImageId ? (Store.getMedia(card.frontImageId) || null) : null;
+    renderFrontImagePreview();
     $("#occTextFields").classList.toggle("hidden", !isOcc);
     $("#richToolbar").classList.toggle("hidden", isOcc);
     setScaleControls(card);
@@ -2840,6 +2842,35 @@
     catch { toast(t("toast.imageFail")); }
   });
   $("#backImgRemove").addEventListener("click", () => { backImageData = null; renderBackImagePreview(); });
+
+  // 앞면(질문) 이미지 — 뒷면 이미지와 동일 방식
+  let frontImageData = null;
+  function renderFrontImagePreview() {
+    const wrap = $("#frontImgPreview");
+    if (frontImageData) {
+      $("#frontImgThumb").src = frontImageData;
+      wrap.classList.remove("hidden");
+      $("#frontImgBtn").textContent = t("cardModal.changeImage");
+    } else {
+      $("#frontImgThumb").removeAttribute("src");
+      wrap.classList.add("hidden");
+      $("#frontImgBtn").textContent = t("cardModal.addImage");
+    }
+  }
+  function commitFrontImage(existingId) {
+    if (!frontImageData) return null;
+    if (existingId && Store.getMedia(existingId) === frontImageData) return existingId;
+    return Store.addMedia(frontImageData);
+  }
+  $("#frontImgBtn").addEventListener("click", () => $("#frontImgFile").click());
+  $("#frontImgFile").addEventListener("change", async (e) => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    try { frontImageData = await fileToNoteDataURL(f); renderFrontImagePreview(); }
+    catch { toast(t("toast.imageFail")); }
+  });
+  $("#frontImgRemove").addEventListener("click", () => { frontImageData = null; renderFrontImagePreview(); });
   // 붙여넣기에서 이미지를 꺼낸다 — files / items / HTML의 data:URL 모두 지원.
   // 동기 감지만 하고(여기서 preventDefault를 즉시 부를 수 있게) 파일 변환은 뒤에서 처리.
   function pickPasteImage(e) {
@@ -2875,6 +2906,7 @@
     const noteImageIds = commitNoteImages(existingNoteIds(editCard));
     const noteImageId = noteImageIds[0] || null; // 구버전 호환용 첫 이미지
     const backImageId = commitBackImage(editCard?.backImageId);
+    const frontImageId = commitFrontImage(editCard?.frontImageId);
 
     // 이미지 가리기 편집: 헤더 + 메모만
     if (editCard?.type === "occlusion") {
@@ -2930,23 +2962,23 @@
     if (richIsEmpty($("#cardFrontInput")) || richIsEmpty($("#cardBackInput"))) { e.preventDefault(); return; }
     if (editingCardId && editCard && editCard.type !== "basic") {
       // 빈칸 → 기본 형식 변환(형제 빈칸 카드는 한 장으로 합치고 학습 일정 유지)
-      Store.convertCardType(editingCardId, "basic", { front, back, notes, noteImageId, noteImageIds, backImageId, section, ...scaleValues() });
+      Store.convertCardType(editingCardId, "basic", { front, back, notes, noteImageId, noteImageIds, backImageId, frontImageId, section, ...scaleValues() });
       toast(t("toast.cardUpdated"));
     } else if (editingCardId) {
-      Store.updateCard(editingCardId, { front, back, notes, noteImageId, noteImageIds, backImageId, section, ...scaleValues() });
+      Store.updateCard(editingCardId, { front, back, notes, noteImageId, noteImageIds, backImageId, frontImageId, section, ...scaleValues() });
       // 편집 화면에서 역방향 체크 → 이 카드의 반대 방향 카드를 (이 카드와 같은 덱에) 새로 추가.
       // currentDeckId는 복습 플래너로 학습 중이면 이 카드의 덱이 아닐 수 있으므로 카드의 deckId를 쓴다.
       if ($("#cardReversed").checked) {
-        const rev = [{ type: "basic", front: back, back: front, notes, noteImageId, noteImageIds, frontImageId: backImageId, section, ...scaleValues() }];
+        const rev = [{ type: "basic", front: back, back: front, notes, noteImageId, noteImageIds, frontImageId: backImageId, backImageId: frontImageId, section, ...scaleValues() }];
         const ok = Store.bulkAddCards(editCard ? editCard.deckId : currentDeckId, rev);
         toast(ok ? t("toast.reversedAdded") : t("toast.storageFull"));
       } else {
         toast(t("toast.cardUpdated"));
       }
     } else {
-      const rows = [{ type: "basic", front, back, notes, noteImageId, noteImageIds, backImageId, section, ...scaleValues() }];
+      const rows = [{ type: "basic", front, back, notes, noteImageId, noteImageIds, backImageId, frontImageId, section, ...scaleValues() }];
       // 역방향 자동 카드: 답 이미지는 뒷면(원래 답)에 붙어 있으므로 앞면이 되는 쪽(frontImageId)으로 옮긴다
-      if ($("#cardReversed").checked) rows.push({ type: "basic", front: back, back: front, notes, noteImageId, noteImageIds, frontImageId: backImageId, section, ...scaleValues() });
+      if ($("#cardReversed").checked) rows.push({ type: "basic", front: back, back: front, notes, noteImageId, noteImageIds, frontImageId: backImageId, backImageId: frontImageId, section, ...scaleValues() });
       const ok = Store.bulkAddCards(currentDeckId, rows);
       toast(ok ? (rows.length > 1 ? t("toast.cardsAdded", { n: rows.length }) : t("toast.cardAdded")) : t("toast.storageFull"));
     }
