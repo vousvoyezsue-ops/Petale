@@ -3508,11 +3508,11 @@
     }
   }
 
-  // 가져오기 공통 인라인 서식: **굵게** → <strong>, ==형광== → <mark>(초록, 글자 아래 밴드)
-  const HL_GREEN = "#d6e3b8";
+  // 가져오기 공통 인라인 서식: **굵게** → <strong>, ==형광== → <mark>(기본 버터색, 둥근 알약)
+  const HL_DEFAULT = "#fbeec0";
   const inlineMd = (s) => String(s || "")
     .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/==([^=\n]+)==/g, `<mark class="hl" style="--hl:${HL_GREEN}">$1</mark>`);
+    .replace(/==([^=\n]+)==/g, `<mark class="hl" style="--hl:${HL_DEFAULT}">$1</mark>`);
   // 표 셀: HTML 이스케이프 후 인라인 서식 적용 ({{cN::}}는 그대로 남음)
   const mdCellInline = (s) => inlineMd(escapeHTML(s));
   function mdTableToHtml(lines) {
