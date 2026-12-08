@@ -2272,20 +2272,20 @@ body[data-view="study"] #app { padding-bottom: clamp(16px, 3vw, 28px); }
 /* 메모 입력은 조금 더 낮게 */
 .note-rich { min-height: 46px; max-height: 160px; font-size: 14px; }
 /* 형광펜 — 글자 전체 배경이 아니라 글자 아래쪽에만 깔리는 밴드(마커 느낌) */
+/* 형광펜: 부드러운 파스텔 배경을 둥근 모서리 + 여백으로 '알약(pill)'처럼 채운다 */
 mark, mark.hl, .hl {
-  background: linear-gradient(to top, var(--hl, #d6e3b8) 0.42em, transparent 0.42em);
-  background-color: transparent;
+  background: var(--hl, #fbeec0);
   color: inherit;
-  border-radius: 0;
-  padding: 0;
+  border-radius: 5px;
+  padding: 0.04em 0.28em;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
 }
-/* 다크 모드: 밝은 파스텔 밴드가 밝은 글자를 뭉개서, 반투명 톤으로 낮춰 가독성 확보 */
+/* 다크 모드: 밝은 파스텔을 그대로 채우면 밝은 글자가 뭉개져, 반투명 톤으로 낮춰 가독성 확보 */
 :root[data-theme="noir"] mark,
 :root[data-theme="noir"] mark.hl,
 :root[data-theme="noir"] .hl {
-  background: linear-gradient(to top, color-mix(in srgb, var(--hl, #d6e3b8) 40%, transparent) 0.42em, transparent 0.42em);
+  background: color-mix(in srgb, var(--hl, #fbeec0) 30%, transparent);
 }
 .cloze-rich { min-height:110px; }
 .card-display-controls { display:grid; gap:9px; margin:14px 0; padding:12px; border:1px solid var(--edge); border-radius:var(--r-sm); background:var(--paper-soft); }
