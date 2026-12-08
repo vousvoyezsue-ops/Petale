@@ -3865,6 +3865,7 @@
       ? t("overview.subSections", { c: cards.length, s: sections.length })
       : t("overview.subFlat", { c: cards.length });
     body.replaceChildren(buildOverviewSheet(cards));
+    renderMathIn(body);
   }
 
   /* ── 백지 테스트 (브레인덤프: 빈 종이에 다 적고 정답 펼쳐 대조) ── */
@@ -3907,6 +3908,7 @@
   function revealRecall() {
     const answers = $("#recallAnswers");
     answers.replaceChildren(buildOverviewSheet(recallCards()));
+    renderMathIn(answers);
     answers.classList.remove("hidden");
     $("#recallReveal").classList.add("hidden");
     $("#recallAgain").classList.remove("hidden");
@@ -4015,6 +4017,7 @@
       `<div class="select-prompt">${sanitizeRichHTML(card.front)}</div>` +
       `<div class="select-opts" id="selOpts">${buttons}</div>` +
       `<div class="sel-result hidden" id="selResult"></div>`;
+    renderMathIn($("#acQuestion"));
   }
   // '정답 확인' 시 채점 — 맞은 보기는 초록, 틀리게 고른 건 빨강, 놓친 정답은 표시
   function gradeSelect(card) {
@@ -4171,6 +4174,24 @@
   }
 
   // 답 공개 시 카드의 추가 설명(메모)을 보여준다
+  // LaTeX 수식 렌더링: $...$(인라인)·$$...$$(블록) 및 \( \) \[ \]. KaTeX auto-render 사용.
+  // KaTeX가 아직 안 올라왔거나 오류여도 앱이 멈추지 않도록 전부 무해화.
+  function renderMathIn(el) {
+    if (!el || typeof renderMathInElement !== "function") return;
+    try {
+      renderMathInElement(el, {
+        delimiters: [
+          { left: "$$", right: "$$", display: true },
+          { left: "\\[", right: "\\]", display: true },
+          { left: "$", right: "$", display: false },
+          { left: "\\(", right: "\\)", display: false },
+        ],
+        throwOnError: false,
+        ignoredTags: ["script", "style", "textarea", "pre", "code"],
+      });
+    } catch (e) { /* 수식 렌더 실패는 조용히 무시 */ }
+  }
+
   function showNotes(card, revealed) {
     const el = $("#acNotes");
     const imgHtml = noteImagesHTML(card);
@@ -4179,6 +4200,7 @@
       let html = hasText ? `<div class="note-text">${sanitizeRichHTML(card.notes)}</div>` : "";
       html += imgHtml;
       el.innerHTML = html;
+      renderMathIn(el);
       el.classList.remove("hidden");
     } else {
       el.classList.add("hidden");
@@ -4199,11 +4221,13 @@
     }
     if (card.type === "cloze") {
       host.innerHTML = renderCloze(card.front, card.clozeIndex, revealed);
+      renderMathIn(host);
       return;
     }
     if (card.type === "select") {
       // 정적 표시(카드 뷰어·개요) — 공개 시 정답 표시. 학습 화면은 renderSelectStudy가 따로 그린다.
       host.innerHTML = selectStaticHTML(card, revealed);
+      renderMathIn(host);
       return;
     }
     const text = revealed ? card.back : card.front;
@@ -4223,6 +4247,7 @@
         host.appendChild(img);
       }
     }
+    renderMathIn(host);
   }
 
   // 라운드 한정 임시 형광펜: 저장된 강조본이 있으면 되살린다(이미지 가리기는 제외).
@@ -4254,6 +4279,7 @@
       let html = hasText ? `<div class="note-text">${sanitizeRichHTML(card.notes)}</div>` : "";
       html += imgHtml;
       nEl.innerHTML = html;
+      renderMathIn(nEl);
       nEl.classList.remove("hidden");
     } else {
       nEl.classList.add("hidden");
