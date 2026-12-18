@@ -243,6 +243,7 @@
         <span data-i18n="docs.back"></span>
       </button>
       <div class="docreader-actions">
+        <button class="btn ghost sm hidden" id="btnDocOpenPdf" data-i18n="docs.openPdf"></button>
         <button class="btn ghost sm" id="btnDocReveal" data-i18n="docs.revealAll"></button>
         <button class="btn ghost sm" id="btnDocEdit" data-i18n="docs.edit"></button>
         <button class="btn ghost sm" id="btnDocRename" data-i18n="deck.edit"></button>
@@ -1052,11 +1053,6 @@
         <input type="file" id="noteImgFile" accept="image/*" multiple hidden>
         <div class="note-image-grid" id="noteImgPreview"></div>
       </div>
-      <div class="note-image-row">
-        <button type="button" class="btn ghost sm" id="noteFileBtn" data-i18n="cardModal.addFile"></button>
-        <input type="file" id="noteFileFile" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.csv,.hwp,.hwpx,.md,.rtf,.odt,application/pdf" multiple hidden>
-        <div class="note-file-list" id="noteFilePreview"></div>
-      </div>
     </div>
 
     <div class="set-group scale-group">
@@ -1386,7 +1382,8 @@
       <textarea id="docTextInput" rows="8" class="bulk-textarea" data-i18n-placeholder="docs.contentPh"></textarea>
     </label>
     <button type="button" class="btn ghost sm" id="docPickFile" data-i18n="docs.pickFile"></button>
-    <input type="file" id="docFileInput" accept=".html,.htm,.txt,text/html,text/plain" hidden>
+    <input type="file" id="docFileInput" accept=".html,.htm,.txt,.pdf,text/html,text/plain,application/pdf" hidden>
+    <div class="doc-pdf-staged hidden" id="docPdfStaged"><span class="dps-ic">📕</span><span class="dps-name" id="docPdfName"></span><button type="button" class="dps-remove" id="docPdfClear" aria-label="remove">✕</button></div>
     <p class="set-hint" data-i18n="docs.autoHint"></p>
     <div class="modal-actions">
       <button type="button" class="btn ghost" data-close data-i18n="common.cancel"></button>
