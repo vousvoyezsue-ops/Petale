@@ -530,6 +530,9 @@
   // 격리 iframe이라 <button>은 안전하고 탭 내비게이션에 필요하므로 보존한다.
   const DOC_DROP = "script,noscript,iframe,object,embed,link,meta,base,form,input,select,textarea,style,title";
   let curDocId = null, docRevealed = false, docEditing = false, docModalMode = "new", docModalId = null;
+  let docPdf = null;      // 모달에 올려둔 새 PDF { name, dataURL }
+  let docPdfUrl = null;   // 리더에 띄운 PDF blob URL (교체 시 해제)
+  const DOC_PDF_MAX = 25 * 1024 * 1024; // PDF 1개 최대 25MB
 
   // 문서 정리: 위험한 것만 제거하고 서식(스타일·클래스·표 등)은 최대한 보존. {{cN::}} 텍스트 보존.
   function sanitizeDocHTML(html) {
@@ -615,6 +618,12 @@
   }
 
   function docCardHTML(d) {
+    if (d.pdfId) {
+      return `<article class="doc-card doc-card-pdf" data-id="${d.id}" tabindex="0" role="button">
+        <h3 class="doc-card-title"><span class="doc-pdf-ic">📕</span>${escapeHTML(d.name)}</h3>
+        <span class="doc-card-meta">${t("docs.pdfBadge")}</span>
+      </article>`;
+    }
     const blanks = (d.html.match(DOC_TOKEN) || []).length;
     const preview = escapeHTML(sanitizeDocHTML(d.html).replace(/<[^>]+>/g, " ").replace(DOC_TOKEN, "___").replace(/\s+/g, " ").trim().slice(0, 80));
     return `<article class="doc-card" data-id="${d.id}" tabindex="0" role="button">
@@ -671,10 +680,27 @@
   }
 
   // 문서를 격리된 iframe 안에서 원본 CSS·구조 그대로 렌더링하고, 그 위에 빈칸을 얹는다.
+  // PDF 문서는 빈칸 대신 브라우저 기본 PDF 뷰어로 원본을 그대로 보여준다.
   function renderDocFrame() {
     const doc = Store.getDoc(curDocId);
     if (!doc) return;
-    $("#docFrame").srcdoc = docSrcdoc(sanitizeDocHTML(doc.html), doc.css || "");
+    const frame = $("#docFrame");
+    if (docPdfUrl) { URL.revokeObjectURL(docPdfUrl); docPdfUrl = null; }
+    if (doc.pdfId) {
+      const data = Store.getMedia(doc.pdfId);
+      frame.removeAttribute("srcdoc");
+      if (!data) { frame.removeAttribute("src"); frame.classList.remove("pdf"); frame.style.height = ""; toast(t("toast.fileFail")); return; }
+      docPdfUrl = URL.createObjectURL(dataURLtoBlob(data));
+      frame.removeAttribute("sandbox"); // 사용자 본인 PDF를 기본 뷰어로 — 스크립트는 뷰어가 기본 차단
+      frame.classList.add("pdf");
+      frame.src = docPdfUrl + "#view=FitH";
+      return;
+    }
+    frame.classList.remove("pdf");
+    frame.style.height = "";
+    frame.removeAttribute("src");
+    frame.setAttribute("sandbox", "allow-scripts");
+    frame.srcdoc = docSrcdoc(sanitizeDocHTML(doc.html), doc.css || "");
   }
 
   // iframe 내부에서 실행될 스크립트(부모 스코프 참조 금지). 토큰→빈칸 변환·탭 공개·편집·높이 보고.
@@ -849,16 +875,32 @@
   });
 
   function syncDocButtons() {
+    const isPdf = !!(Store.getDoc(curDocId) || {}).pdfId;
+    // PDF 문서엔 빈칸(공개)·원문편집이 없다 — 해당 버튼 숨기고 '원본 열기' 버튼을 보인다
+    $("#btnDocReveal").classList.toggle("hidden", isPdf);
+    $("#btnDocEdit").classList.toggle("hidden", isPdf);
+    $("#btnDocOpenPdf").classList.toggle("hidden", !isPdf);
     $("#btnDocReveal").textContent = docRevealed ? t("docs.hideAll") : t("docs.revealAll");
     $("#btnDocEdit").textContent = docEditing ? t("docs.editDone") : t("docs.edit");
     $("#btnDocEdit").classList.toggle("on", docEditing);
-    $("#docEditHint").classList.toggle("hidden", !docEditing);
+    $("#docEditHint").classList.toggle("hidden", !docEditing || isPdf);
   }
 
   function postToFrame(msg) {
     const w = $("#docFrame").contentWindow;
     if (w) w.postMessage(msg, "*");
   }
+  // PDF 원본을 새 탭에서 열기 — 인라인 뷰어가 비어 보이는 환경(일부 모바일) 대비
+  $("#btnDocOpenPdf").addEventListener("click", () => {
+    const doc = Store.getDoc(curDocId);
+    const data = doc && doc.pdfId && Store.getMedia(doc.pdfId);
+    if (!data) { toast(t("toast.fileFail")); return; }
+    try {
+      const url = URL.createObjectURL(dataURLtoBlob(data));
+      window.open(url, "_blank", "noopener");
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch { toast(t("toast.fileFail")); }
+  });
   $("#btnDocReveal").addEventListener("click", () => { docRevealed = !docRevealed; postToFrame({ t: "reveal", on: docRevealed }); syncDocButtons(); });
   $("#btnDocEdit").addEventListener("click", () => {
     docEditing = !docEditing;
@@ -878,20 +920,37 @@
 
   /* ── 문서 만들기/원문 편집 모달 ── */
   const docModal = $("#docModal");
+  function setDocStaged(pdf) {
+    docPdf = pdf;
+    const box = $("#docPdfStaged");
+    if (pdf) { $("#docPdfName").textContent = pdf.name; box.classList.remove("hidden"); }
+    else box.classList.add("hidden");
+  }
+  // PDF 문서 편집 땐 본문·파일선택 숨기고 이름/과목만 수정, 새 PDF를 올려두면 본문칸을 가린다
+  function reflectDocModalPdf(isPdfDoc) {
+    const hideContent = isPdfDoc || !!docPdf;
+    $("#docTextInput").closest(".field").classList.toggle("hidden", hideContent);
+    $("#docPickFile").classList.toggle("hidden", isPdfDoc);
+    document.querySelector('#docModal .set-hint').classList.toggle("hidden", hideContent);
+  }
   function openDocModal(id) {
     docModalMode = id ? "edit" : "new";
     docModalId = id || null;
     const doc = id ? Store.getDoc(id) : null;
+    const isPdfDoc = !!(doc && doc.pdfId);
+    setDocStaged(null);
     $("#docModalTitle").textContent = t(id ? "docModal.edit" : "docModal.new");
     $("#docSave").textContent = t(id ? "docs.save" : "docs.create");
     $("#docNameInput").value = doc ? doc.name : "";
-    $("#docTextInput").value = doc ? doc.html : "";
+    $("#docTextInput").value = doc && !isPdfDoc ? doc.html : "";
     // 과목: 기존 과목들을 datalist로 제안, 새 문서면 현재 필터 중인 과목을 기본값으로
     $("#docSubjectList").innerHTML = docSubjects().map(s => `<option value="${escapeHTML(s)}"></option>`).join("");
     const preset = curDocSubject && curDocSubject !== NO_SUBJECT ? curDocSubject : "";
     $("#docSubjectInput").value = doc ? (doc.subject || "") : preset;
+    reflectDocModalPdf(isPdfDoc);
     $("#docModal").showModal();
   }
+  $("#docPdfClear").addEventListener("click", () => { setDocStaged(null); reflectDocModalPdf(false); });
   $("#btnNewDoc").addEventListener("click", () => openDocModal());
   $("#btnDocRename").addEventListener("click", () => openDocModal(curDocId));
   $("#docPickFile").addEventListener("click", () => $("#docFileInput").click());
@@ -899,7 +958,21 @@
     const file = e.target.files[0];
     e.target.value = "";
     if (!file) return;
+    const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+    if (isPdf) {
+      if (file.size > DOC_PDF_MAX) { toast(t("toast.fileTooBig")); return; }
+      try {
+        const dataURL = await new Promise((res, rej) => {
+          const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file);
+        });
+        if (!$("#docNameInput").value.trim()) $("#docNameInput").value = file.name.replace(/\.pdf$/i, "");
+        setDocStaged({ name: file.name, dataURL });
+        reflectDocModalPdf(false);
+      } catch { toast(t("toast.fileFail")); }
+      return;
+    }
     try {
+      setDocStaged(null); reflectDocModalPdf(false);
       $("#docTextInput").value = await file.text();
       if (!$("#docNameInput").value.trim()) $("#docNameInput").value = file.name.replace(/\.(html?|txt)$/i, "");
     } catch { toast(t("imp.fail")); }
@@ -907,6 +980,29 @@
   $("#docSave").addEventListener("click", () => {
     const name = $("#docNameInput").value.trim() || t("docs.untitled");
     const subject = $("#docSubjectInput").value.trim();
+    const editingDoc = docModalMode === "edit" && docModalId ? Store.getDoc(docModalId) : null;
+
+    // 새 PDF를 올려둔 경우: PDF 문서로 추가
+    if (docModalMode === "new" && docPdf) {
+      const pdfId = Store.addMedia(docPdf.dataURL);
+      const doc = Store.addPdfDoc(name, pdfId, subject);
+      setDocStaged(null);
+      docModal.close();
+      toast(t("toast.docSaved"));
+      renderDocs();
+      openDocReader(doc.id);
+      return;
+    }
+    // 기존 PDF 문서 수정: 이름·과목만 변경(본문 없음)
+    if (editingDoc && editingDoc.pdfId) {
+      Store.updateDoc(docModalId, { name, subject });
+      docModal.close();
+      if (curDocId === docModalId) $("#docReaderTitle").textContent = name;
+      renderDocs();
+      toast(t("toast.docSaved"));
+      return;
+    }
+
     const raw = $("#docTextInput").value;
     if (!raw.trim()) return;
     if (docModalMode === "edit" && docModalId) {
@@ -2698,10 +2794,6 @@
     $("#sectionList").innerHTML = Store.sectionsOf(currentDeckId).map(s => `<option value="${escapeHTML(s)}">`).join("");
     noteImages = existingNoteIds(card).map(id => Store.getMedia(id)).filter(Boolean);
     renderNoteImagePreview();
-    noteFiles = (Array.isArray(card?.attachments) ? card.attachments : [])
-      .map(a => { const data = a && Store.getMedia(a.id); return data ? { id: a.id, name: a.name || "file", type: a.type || "", data } : null; })
-      .filter(Boolean);
-    renderNoteFilePreview();
     backImageData = card?.backImageId ? (Store.getMedia(card.backImageId) || null) : null;
     renderBackImagePreview();
     frontImageData = card?.frontImageId ? (Store.getMedia(card.frontImageId) || null) : null;
@@ -2818,57 +2910,6 @@
     }
   });
 
-  /* ── 문서·PDF 첨부 — 메모에 파일을 붙여 학습·뷰어에서 열람/내려받기 ── */
-  let noteFiles = []; // 현재 모달의 첨부 목록 [{ id?, name, type, data(dataURL) }]
-  const ATTACH_MAX_BYTES = 10 * 1024 * 1024; // 파일 1개 최대 10MB (클라우드 동기화가 하나의 JSON이라 과도한 크기 방지)
-  // 확장자/타입으로 간단한 아이콘 선택
-  function fileIcon(type, name) {
-    const s = `${type || ""} ${name || ""}`.toLowerCase();
-    if (/pdf/.test(s)) return "📕";
-    if (/\.(docx?|hwpx?|odt|rtf)\b|word/.test(s)) return "📘";
-    if (/\.(pptx?|odp)\b|powerpoint|presentation/.test(s)) return "📙";
-    if (/\.(xlsx?|csv|ods)\b|sheet|excel/.test(s)) return "📗";
-    return "📄";
-  }
-  function fileToAttachment(file) {
-    return new Promise((resolve, reject) => {
-      if (file.size > ATTACH_MAX_BYTES) { reject(new Error("too-big")); return; }
-      const reader = new FileReader();
-      reader.onload = () => resolve({ name: file.name || "file", type: file.type || "", data: reader.result });
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
-    });
-  }
-  function renderNoteFilePreview() {
-    const wrap = $("#noteFilePreview");
-    wrap.innerHTML = noteFiles.map((f, i) =>
-      `<div class="note-file-chip"><span class="nf-ic">${fileIcon(f.type, f.name)}</span><span class="nf-name">${escapeHTML(f.name)}</span><button type="button" class="note-file-remove" data-i="${i}" title="${t("cardModal.removeFile")}">✕</button></div>`
-    ).join("");
-    wrap.classList.toggle("hidden", !noteFiles.length);
-    wrap.querySelectorAll(".note-file-remove").forEach(btn =>
-      btn.addEventListener("click", () => { noteFiles.splice(Number(btn.dataset.i), 1); renderNoteFilePreview(); }));
-  }
-  // 저장 시 첨부를 media 로 커밋 — 안 바뀐 건 기존 id 재사용. 반환: [{ id, name, type }]
-  function commitAttachments(existing) {
-    const prev = existing || [];
-    return noteFiles.map(f => {
-      if (f.id && Store.getMedia(f.id) === f.data) return { id: f.id, name: f.name, type: f.type };
-      const hit = prev.find(a => a && Store.getMedia(a.id) === f.data);
-      const id = (hit && hit.id) || Store.addMedia(f.data);
-      return { id, name: f.name, type: f.type };
-    });
-  }
-  $("#noteFileBtn").addEventListener("click", () => $("#noteFileFile").click());
-  $("#noteFileFile").addEventListener("change", async (e) => {
-    const files = [...e.target.files];
-    e.target.value = "";
-    for (const f of files) {
-      try { noteFiles.push(await fileToAttachment(f)); }
-      catch (err) { toast(t(err && err.message === "too-big" ? "toast.fileTooBig" : "toast.fileFail")); }
-    }
-    renderNoteFilePreview();
-  });
-
   /* ── 답(back) 이미지 첨부 — 메모 이미지와 동일 방식 ── */
   let backImageData = null; // 현재 모달의 답 이미지 dataURL
   function renderBackImagePreview() {
@@ -2976,13 +3017,12 @@
     const editCard = editingCardId ? Store.state.cards.find(c => c.id === editingCardId) : null;
     const noteImageIds = commitNoteImages(existingNoteIds(editCard));
     const noteImageId = noteImageIds[0] || null; // 구버전 호환용 첫 이미지
-    const attachments = commitAttachments(editCard?.attachments);
     const backImageId = commitBackImage(editCard?.backImageId);
     const frontImageId = commitFrontImage(editCard?.frontImageId);
 
     // 이미지 가리기 편집: 헤더 + 메모만
     if (editCard?.type === "occlusion") {
-      Store.updateCard(editingCardId, { front: $("#occHeaderInput").value.trim(), notes, noteImageId, noteImageIds, attachments, ...scaleValues() });
+      Store.updateCard(editingCardId, { front: $("#occHeaderInput").value.trim(), notes, noteImageId, noteImageIds, ...scaleValues() });
       Store.setSection(editingCardId, section); // 같은 노트의 형제 카드에도 섹션 반영
       toast(t("toast.cardUpdated"));
       afterCardSaved();
@@ -2996,15 +3036,15 @@
       if (editingCardId) {
         if (editCard && editCard.type === "cloze") {
           // 같은 노트에서 나온 형제 빈칸 카드들에 본문·메모·배율을 함께 반영(빈칸 추가·삭제 포함)
-          Store.syncClozeSiblings(editingCardId, text, indices, { notes, noteImageId, noteImageIds, attachments, section, ...scaleValues() });
+          Store.syncClozeSiblings(editingCardId, text, indices, { notes, noteImageId, noteImageIds, section, ...scaleValues() });
         } else {
           // 기본 → 빈칸 형식 변환(학습 일정 유지)
-          Store.convertCardType(editingCardId, "cloze", { front: text, indices, notes, noteImageId, noteImageIds, attachments, section, ...scaleValues() });
+          Store.convertCardType(editingCardId, "cloze", { front: text, indices, notes, noteImageId, noteImageIds, section, ...scaleValues() });
         }
         toast(t("toast.cardUpdated"));
       } else {
         const noteId = "n" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-        const rows = indices.map(idx => ({ type: "cloze", front: text, back: "", clozeIndex: idx, clozeNoteId: noteId, notes, noteImageId, noteImageIds, attachments, section, ...scaleValues() }));
+        const rows = indices.map(idx => ({ type: "cloze", front: text, back: "", clozeIndex: idx, clozeNoteId: noteId, notes, noteImageId, noteImageIds, section, ...scaleValues() }));
         const ok = Store.bulkAddCards(currentDeckId, rows);
         toast(ok ? t("toast.cardsAdded", { n: rows.length }) : t("toast.storageFull"));
       }
@@ -3022,7 +3062,7 @@
       if (richIsEmpty($("#selectPromptInput")) || correctN < 1 || (!autoWrong && options.length < 2)) {
         e.preventDefault(); toast(t(autoWrong ? "toast.selectNeededAuto" : "toast.selectNeeded")); return;
       }
-      const payload = { type: "select", front: prompt, options, autoWrong, autoWrongN, notes, noteImageId, noteImageIds, attachments, section, ...scaleValues() };
+      const payload = { type: "select", front: prompt, options, autoWrong, autoWrongN, notes, noteImageId, noteImageIds, section, ...scaleValues() };
       if (editingCardId) { Store.updateCard(editingCardId, payload); toast(t("toast.cardUpdated")); }
       else { const ok = Store.bulkAddCards(currentDeckId, [payload]); toast(ok ? t("toast.cardAdded") : t("toast.storageFull")); }
       afterCardSaved();
@@ -3034,23 +3074,23 @@
     if (richIsEmpty($("#cardFrontInput")) || richIsEmpty($("#cardBackInput"))) { e.preventDefault(); return; }
     if (editingCardId && editCard && editCard.type !== "basic") {
       // 빈칸 → 기본 형식 변환(형제 빈칸 카드는 한 장으로 합치고 학습 일정 유지)
-      Store.convertCardType(editingCardId, "basic", { front, back, notes, noteImageId, noteImageIds, attachments, backImageId, frontImageId, section, ...scaleValues() });
+      Store.convertCardType(editingCardId, "basic", { front, back, notes, noteImageId, noteImageIds, backImageId, frontImageId, section, ...scaleValues() });
       toast(t("toast.cardUpdated"));
     } else if (editingCardId) {
-      Store.updateCard(editingCardId, { front, back, notes, noteImageId, noteImageIds, attachments, backImageId, frontImageId, section, ...scaleValues() });
+      Store.updateCard(editingCardId, { front, back, notes, noteImageId, noteImageIds, backImageId, frontImageId, section, ...scaleValues() });
       // 편집 화면에서 역방향 체크 → 이 카드의 반대 방향 카드를 (이 카드와 같은 덱에) 새로 추가.
       // currentDeckId는 복습 플래너로 학습 중이면 이 카드의 덱이 아닐 수 있으므로 카드의 deckId를 쓴다.
       if ($("#cardReversed").checked) {
-        const rev = [{ type: "basic", front: back, back: front, notes, noteImageId, noteImageIds, attachments, frontImageId: backImageId, backImageId: frontImageId, section, ...scaleValues() }];
+        const rev = [{ type: "basic", front: back, back: front, notes, noteImageId, noteImageIds, frontImageId: backImageId, backImageId: frontImageId, section, ...scaleValues() }];
         const ok = Store.bulkAddCards(editCard ? editCard.deckId : currentDeckId, rev);
         toast(ok ? t("toast.reversedAdded") : t("toast.storageFull"));
       } else {
         toast(t("toast.cardUpdated"));
       }
     } else {
-      const rows = [{ type: "basic", front, back, notes, noteImageId, noteImageIds, attachments, backImageId, frontImageId, section, ...scaleValues() }];
+      const rows = [{ type: "basic", front, back, notes, noteImageId, noteImageIds, backImageId, frontImageId, section, ...scaleValues() }];
       // 역방향 자동 카드: 답 이미지는 뒷면(원래 답)에 붙어 있으므로 앞면이 되는 쪽(frontImageId)으로 옮긴다
-      if ($("#cardReversed").checked) rows.push({ type: "basic", front: back, back: front, notes, noteImageId, noteImageIds, attachments, frontImageId: backImageId, backImageId: frontImageId, section, ...scaleValues() });
+      if ($("#cardReversed").checked) rows.push({ type: "basic", front: back, back: front, notes, noteImageId, noteImageIds, frontImageId: backImageId, backImageId: frontImageId, section, ...scaleValues() });
       const ok = Store.bulkAddCards(currentDeckId, rows);
       toast(ok ? (rows.length > 1 ? t("toast.cardsAdded", { n: rows.length }) : t("toast.cardAdded")) : t("toast.storageFull"));
     }
@@ -3862,19 +3902,7 @@
     return `<div class="note-img-grid">${imgs.map(src => `<img class="note-img" src="${src}" alt="">`).join("")}</div>`;
   }
 
-  // 카드의 첨부(문서·PDF) 중 실제 파일이 남아있는 것만
-  function cardAttachments(card) {
-    return (Array.isArray(card?.attachments) ? card.attachments : []).filter(a => a && Store.getMedia(a.id));
-  }
-  // 첨부를 클릭 가능한 칩으로 — PDF는 새 탭 미리보기, 그 외는 내려받기(클릭 처리는 전역 위임)
-  function noteFilesHTML(card) {
-    const files = cardAttachments(card);
-    if (!files.length) return "";
-    const chips = files.map(a =>
-      `<button type="button" class="note-file" data-mid="${a.id}" data-name="${escapeHTML(a.name || "file")}" data-ftype="${escapeHTML(a.type || "")}"><span class="nf-ic">${fileIcon(a.type, a.name)}</span><span class="nf-name">${escapeHTML(a.name || "file")}</span></button>`
-    ).join("");
-    return `<div class="note-files">${chips}</div>`;
-  }
+  // dataURL → Blob (PDF 문서 등을 blob URL로 띄울 때 사용)
   function dataURLtoBlob(dataURL) {
     const [head, b64] = String(dataURL).split(",");
     const mime = (head.match(/data:([^;]+)/) || [, ""])[1] || "application/octet-stream";
@@ -3883,38 +3911,13 @@
     for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
     return new Blob([arr], { type: mime });
   }
-  function openAttachment(mid, name, type) {
-    const data = Store.getMedia(mid);
-    if (!data) { toast(t("toast.fileFail")); return; }
-    try {
-      const url = URL.createObjectURL(dataURLtoBlob(data));
-      const isPdf = /pdf/i.test(type || "") || /\.pdf$/i.test(name || "");
-      if (isPdf) {
-        window.open(url, "_blank", "noopener");
-      } else {
-        const a = document.createElement("a");
-        a.href = url; a.download = name || "file";
-        document.body.appendChild(a); a.click(); a.remove();
-      }
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-    } catch { toast(t("toast.fileFail")); }
-  }
-  // 첨부 칩 클릭(학습·카드뷰어·개요 어디서든) — 전역 위임으로 한 번만 등록
-  document.addEventListener("click", (e) => {
-    const btn = e.target.closest(".note-file");
-    if (!btn) return;
-    e.preventDefault();
-    openAttachment(btn.dataset.mid, btn.dataset.name, btn.dataset.ftype);
-  });
 
   function notesBlockHTML(card) {
     const imgHtml = noteImagesHTML(card);
-    const fileHtml = noteFilesHTML(card);
     const hasText = card.notes && card.notes.trim();
-    if (!hasText && !imgHtml && !fileHtml) return "";
+    if (!hasText && !imgHtml) return "";
     let html = hasText ? `<div class="note-text">${sanitizeRichHTML(card.notes)}</div>` : "";
     html += imgHtml;
-    html += fileHtml;
     return `<div class="ov-notes">${html}</div>`;
   }
 
@@ -4333,12 +4336,10 @@
   function showNotes(card, revealed) {
     const el = $("#acNotes");
     const imgHtml = noteImagesHTML(card);
-    const fileHtml = noteFilesHTML(card);
     const hasText = card.notes && card.notes.trim();
-    if (revealed && (hasText || imgHtml || fileHtml)) {
+    if (revealed && (hasText || imgHtml)) {
       let html = hasText ? `<div class="note-text">${sanitizeRichHTML(card.notes)}</div>` : "";
       html += imgHtml;
-      html += fileHtml;
       el.innerHTML = html;
       renderMathIn(el);
       el.classList.remove("hidden");
@@ -4413,13 +4414,11 @@
     renderFace($("#cardViewBack"), card, true);   // 뒷면(정답)
 
     const imgHtml = noteImagesHTML(card);
-    const fileHtml = noteFilesHTML(card);
     const hasText = card.notes && card.notes.trim();
     const nEl = $("#cardViewNotes");
-    if (hasText || imgHtml || fileHtml) {
+    if (hasText || imgHtml) {
       let html = hasText ? `<div class="note-text">${sanitizeRichHTML(card.notes)}</div>` : "";
       html += imgHtml;
-      html += fileHtml;
       nEl.innerHTML = html;
       renderMathIn(nEl);
       nEl.classList.remove("hidden");
