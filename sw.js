@@ -2,7 +2,7 @@
    전략: 네트워크 우선 + 캐시 폴백 (항상 최신, 오프라인에서도 동작)
    vendor/ 는 불변 대용량이라 캐시 우선 */
 
-const CACHE = "petale-v260";
+const CACHE = "petale-v261";
 const PRECACHE = [
   "./",
   "index.html",
@@ -61,6 +61,8 @@ const PRECACHE = [
   "vendor/katex/fonts/KaTeX_Size3-Regular.woff2",
   "vendor/katex/fonts/KaTeX_Size4-Regular.woff2",
   "vendor/katex/fonts/KaTeX_Typewriter-Regular.woff2",
+  "vendor/pdfjs/pdf.min.js",
+  "vendor/pdfjs/pdf.worker.min.js",
   "icons/icon-192.png",
   "icons/icon-512.png",
 ];
