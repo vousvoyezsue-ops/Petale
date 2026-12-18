@@ -839,6 +839,25 @@ input, textarea, select { font-family: inherit; }
 /* 편집 모드: 드래그로 선택할 수 있게 글자층을 살짝 보이게(파랑 선택 표시) */
 .pdf-reader.editing .pdf-page .textLayer > span { cursor: pointer; }
 :root[data-theme="noir"] .pdf-page { background: #2a2a2a; }
+
+/* OCR 사각형 빈칸(스캔 문서): 캔버스 글자 위에 박스 오버레이 */
+.pdf-page .pdf-blanks { position: absolute; inset: 0; z-index: 3; }
+.pdf-blank-box {
+  position: absolute; background: var(--hl, #fbeec0); border-radius: 3px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--hl, #fbeec0) 72%, #00000022);
+  cursor: pointer; transition: background .12s;
+}
+.pdf-reader.revealed .pdf-blank-box, .pdf-blank-box.shown { background: transparent; box-shadow: none; }
+
+/* 스캔 PDF 자동 빈칸 안내 바 */
+.doc-ocr-bar {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  margin: 0 0 14px; padding: 12px 14px;
+  border: 1px solid var(--edge); border-radius: 12px; background: var(--paper-soft);
+}
+.doc-ocr-bar.hidden { display: none; }
+.doc-ocr-bar .ocr-msg { font-size: 13.5px; color: var(--ink-2); flex: 1; min-width: 180px; }
+.doc-ocr-bar .ocr-prog { font-size: 12.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 /* 문서 모달: 올려둔 PDF 표시 칩 */
 .doc-pdf-staged {
   display: flex; align-items: center; gap: 8px;
