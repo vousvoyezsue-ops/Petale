@@ -810,6 +810,35 @@ input, textarea, select { font-family: inherit; }
 .doc-frame { display: block; width: 100%; border: 0; background: transparent; }
 /* PDF 문서: 브라우저 기본 뷰어로 원본을 그대로 — 자체 스크롤을 쓰도록 높이 고정 */
 .doc-frame.pdf { height: 84vh; min-height: 420px; border-radius: var(--r-sm); background: #f2efe6; }
+
+/* PDF 빈칸 리더: pdf.js로 직접 렌더해 글자 위에 빈칸을 얹는다 */
+.pdf-reader { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.pdf-reader.hidden { display: none; }
+.pdf-page {
+  position: relative; max-width: 100%;
+  box-shadow: 0 2px 14px rgba(0,0,0,.08); border-radius: 4px; overflow: hidden; background: #fff;
+}
+.pdf-page canvas { display: block; }
+.pdf-page .textLayer {
+  position: absolute; inset: 0; overflow: hidden; line-height: 1;
+  text-align: initial; transform-origin: 0 0; opacity: 1; z-index: 2;
+}
+.pdf-page .textLayer > span {
+  color: transparent; position: absolute; white-space: pre;
+  transform-origin: 0 0; cursor: text;
+}
+/* 빈칸: 캔버스에 그려진 글자를 불투명 박스로 가린다 (정답은 캔버스에 있음) */
+.pdf-page .textLayer > span.pblank {
+  background: var(--hl, #fbeec0); border-radius: 3px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--hl, #fbeec0) 72%, #00000022);
+  cursor: pointer;
+}
+/* 공개(전체 또는 개별 탭)되면 박스를 치워 캔버스 글자가 보이게 */
+.pdf-reader.revealed .pdf-page .textLayer > span.pblank,
+.pdf-page .textLayer > span.pblank.shown { background: transparent; box-shadow: none; }
+/* 편집 모드: 드래그로 선택할 수 있게 글자층을 살짝 보이게(파랑 선택 표시) */
+.pdf-reader.editing .pdf-page .textLayer > span { cursor: pointer; }
+:root[data-theme="noir"] .pdf-page { background: #2a2a2a; }
 /* 문서 모달: 올려둔 PDF 표시 칩 */
 .doc-pdf-staged {
   display: flex; align-items: center; gap: 8px;

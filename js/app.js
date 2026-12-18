@@ -531,7 +531,6 @@
   const DOC_DROP = "script,noscript,iframe,object,embed,link,meta,base,form,input,select,textarea,style,title";
   let curDocId = null, docRevealed = false, docEditing = false, docModalMode = "new", docModalId = null;
   let docPdf = null;      // 모달에 올려둔 새 PDF { name, dataURL }
-  let docPdfUrl = null;   // 리더에 띄운 PDF blob URL (교체 시 해제)
   const DOC_PDF_MAX = 25 * 1024 * 1024; // PDF 1개 최대 25MB
 
   // 문서 정리: 위험한 것만 제거하고 서식(스타일·클래스·표 등)은 최대한 보존. {{cN::}} 텍스트 보존.
@@ -673,6 +672,7 @@
     curDocId = id;
     docRevealed = false;
     docEditing = false;
+    pdfEditing = false;
     show("docreader");
     $("#docReaderTitle").textContent = doc.name;
     renderDocFrame();
@@ -680,27 +680,197 @@
   }
 
   // 문서를 격리된 iframe 안에서 원본 CSS·구조 그대로 렌더링하고, 그 위에 빈칸을 얹는다.
-  // PDF 문서는 빈칸 대신 브라우저 기본 PDF 뷰어로 원본을 그대로 보여준다.
+  // PDF 문서는 pdf.js로 직접 렌더해 글자 위에 빈칸을 얹는다(빈칸 암기 지원).
   function renderDocFrame() {
     const doc = Store.getDoc(curDocId);
     if (!doc) return;
     const frame = $("#docFrame");
-    if (docPdfUrl) { URL.revokeObjectURL(docPdfUrl); docPdfUrl = null; }
+    const layer = $("#docPdfLayer");
     if (doc.pdfId) {
-      const data = Store.getMedia(doc.pdfId);
-      frame.removeAttribute("srcdoc");
-      if (!data) { frame.removeAttribute("src"); frame.classList.remove("pdf"); frame.style.height = ""; toast(t("toast.fileFail")); return; }
-      docPdfUrl = URL.createObjectURL(dataURLtoBlob(data));
-      frame.removeAttribute("sandbox"); // 사용자 본인 PDF를 기본 뷰어로 — 스크립트는 뷰어가 기본 차단
-      frame.classList.add("pdf");
-      frame.src = docPdfUrl + "#view=FitH";
+      frame.classList.add("hidden");
+      frame.removeAttribute("srcdoc"); frame.removeAttribute("src");
+      layer.classList.remove("hidden");
+      renderPdfDoc(doc);
       return;
     }
-    frame.classList.remove("pdf");
+    // HTML 문서: pdf 레이어 정리 후 iframe 렌더
+    layer.classList.add("hidden");
+    teardownPdf();
+    frame.classList.remove("hidden", "pdf");
     frame.style.height = "";
     frame.removeAttribute("src");
     frame.setAttribute("sandbox", "allow-scripts");
     frame.srcdoc = docSrcdoc(sanitizeDocHTML(doc.html), doc.css || "");
+  }
+
+  /* ══════════ PDF 빈칸 리더 (pdf.js) ══════════
+     원리: 각 페이지를 캔버스로 그리고, 그 위에 pdf.js 텍스트 레이어(투명 글자)를 얹는다.
+     빈칸 = 캔버스 글자를 불투명 박스로 가린 것(정답은 캔버스에 있음). 공개하면 박스를 치운다.
+     빈칸 식별자: { p: 페이지, a, b } = 그 페이지 텍스트 아이템 인덱스 범위(문서 재생성에도 안정적). */
+  let pdfPages = [];        // [{ p, spans, words, wordOf, itemBlank }]
+  let pdfRenderToken = 0;   // 렌더 취소용(문서 전환 시 이전 렌더 무시)
+  let pdfEditing = false;   // 빈칸 편집 모드
+  let pdfWorkerSet = false;
+  function pdfReady() { return typeof window.pdfjsLib !== "undefined"; }
+  function ensurePdfWorker() {
+    if (pdfWorkerSet || !pdfReady()) return;
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = "vendor/pdfjs/pdf.worker.min.js";
+    pdfWorkerSet = true;
+  }
+  function teardownPdf() {
+    pdfRenderToken++;
+    pdfPages = [];
+    const layer = $("#docPdfLayer");
+    if (layer) { layer.innerHTML = ""; layer.classList.remove("editing", "revealed"); }
+  }
+  function pdfBlanksOf(doc) { return Array.isArray(doc.pdfBlanks) ? doc.pdfBlanks : []; }
+  function savePdfBlanks(blanks) {
+    if (curDocId) Store.updateDoc(curDocId, { pdfBlanks: blanks });
+  }
+  // 텍스트 아이템을 '단어'로 묶는다 — 공백 아이템을 경계로 연속한 글자/단어를 한 묶음으로
+  function computeWords(strs) {
+    const words = [], wordOf = {};
+    let start = -1;
+    const flush = (end) => { if (start >= 0) { const g = { a: start, b: end }; words.push(g); for (let k = start; k <= end; k++) wordOf[k] = g; start = -1; } };
+    strs.forEach((s, i) => {
+      const blank = !s || !s.trim();
+      if (blank) flush(i - 1);
+      else if (start < 0) start = i;
+    });
+    flush(strs.length - 1);
+    return { words, wordOf };
+  }
+  async function renderPdfDoc(doc) {
+    const layer = $("#docPdfLayer");
+    teardownPdf();
+    const token = pdfRenderToken;
+    if (!pdfReady()) { layer.innerHTML = `<p class="list-empty">${t("toast.fileFail")}</p>`; return; }
+    ensurePdfWorker();
+    const data = Store.getMedia(doc.pdfId);
+    if (!data) { layer.innerHTML = `<p class="list-empty">${t("toast.fileFail")}</p>`; return; }
+    layer.innerHTML = `<p class="list-empty" id="pdfLoading">…</p>`;
+    try {
+      // dataURL → Uint8Array (atob 경유)
+      const b64 = String(data).split(",")[1] || "";
+      const bin = atob(b64);
+      const arr = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      const pdf = await window.pdfjsLib.getDocument({ data: arr }).promise;
+      if (token !== pdfRenderToken) return; // 그새 다른 문서로 전환됨
+      layer.innerHTML = "";
+      const width = Math.min(layer.clientWidth || 720, 900);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      for (let p = 1; p <= pdf.numPages; p++) {
+        const pg = await pdf.getPage(p);
+        if (token !== pdfRenderToken) return;
+        const base = pg.getViewport({ scale: 1 });
+        const scale = width / base.width;
+        const vp = pg.getViewport({ scale });
+        const pageDiv = document.createElement("div");
+        pageDiv.className = "pdf-page"; pageDiv.dataset.p = p;
+        pageDiv.style.width = vp.width + "px"; pageDiv.style.height = vp.height + "px";
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.floor(vp.width * dpr); canvas.height = Math.floor(vp.height * dpr);
+        canvas.style.width = vp.width + "px"; canvas.style.height = vp.height + "px";
+        const ctx = canvas.getContext("2d");
+        ctx.scale(dpr, dpr);
+        pageDiv.appendChild(canvas);
+        const tl = document.createElement("div");
+        tl.className = "textLayer";
+        tl.style.width = vp.width + "px"; tl.style.height = vp.height + "px";
+        tl.style.setProperty("--scale-factor", scale);
+        pageDiv.appendChild(tl);
+        layer.appendChild(pageDiv);
+        await pg.render({ canvasContext: ctx, viewport: vp }).promise;
+        if (token !== pdfRenderToken) return;
+        const tc = await pg.getTextContent();
+        const divs = [];
+        await window.pdfjsLib.renderTextLayer({ textContentSource: tc, container: tl, viewport: vp, textDivs: divs }).promise;
+        if (token !== pdfRenderToken) return;
+        const spans = [...tl.querySelectorAll("span")];
+        spans.forEach((s, i) => { s.dataset.i = i; });
+        const { words, wordOf } = computeWords(tc.items.map(it => it.str));
+        pdfPages.push({ p, spans, words, wordOf, itemBlank: [] });
+      }
+      applyPdfBlanks();
+    } catch (e) {
+      if (token === pdfRenderToken) layer.innerHTML = `<p class="list-empty">${t("toast.fileFail")}</p>`;
+    }
+  }
+  function applyPdfBlanks() {
+    const doc = Store.getDoc(curDocId); if (!doc) return;
+    const byPage = {};
+    pdfBlanksOf(doc).forEach(bl => { (byPage[bl.p] = byPage[bl.p] || []).push(bl); });
+    pdfPages.forEach(pg => {
+      const itemBlank = new Array(pg.spans.length).fill(null);
+      (byPage[pg.p] || []).forEach(bl => { for (let i = bl.a; i <= bl.b && i < itemBlank.length; i++) itemBlank[i] = bl; });
+      pg.itemBlank = itemBlank;
+      pg.spans.forEach((s, i) => { s.classList.toggle("pblank", !!itemBlank[i]); s.classList.remove("shown"); });
+    });
+    $("#docPdfLayer").classList.toggle("revealed", docRevealed);
+  }
+  function pdfToggleRevealOne(p, i) {
+    const pg = pdfPages.find(x => x.p === p); if (!pg) return;
+    const bl = pg.itemBlank[i]; if (!bl) return;
+    const on = !pg.spans[bl.a] || !pg.spans[bl.a].classList.contains("shown");
+    for (let k = bl.a; k <= bl.b && k < pg.spans.length; k++) pg.spans[k].classList.toggle("shown", on);
+  }
+  function pdfRemoveBlankAt(p, i) {
+    const doc = Store.getDoc(curDocId); if (!doc) return;
+    const pg = pdfPages.find(x => x.p === p); const bl = pg && pg.itemBlank[i]; if (!bl) return;
+    savePdfBlanks(pdfBlanksOf(doc).filter(x => !(x.p === bl.p && x.a === bl.a && x.b === bl.b)));
+    applyPdfBlanks();
+  }
+  function pdfAddBlank(p, a, b) {
+    const doc = Store.getDoc(curDocId); if (!doc) return;
+    const blanks = pdfBlanksOf(doc).slice();
+    // 겹치는 기존 빈칸은 흡수해 하나로
+    let lo = a, hi = b;
+    const kept = blanks.filter(x => {
+      if (x.p !== p || x.b < lo || x.a > hi) return true;
+      lo = Math.min(lo, x.a); hi = Math.max(hi, x.b); return false;
+    });
+    kept.push({ p, a: lo, b: hi });
+    savePdfBlanks(kept);
+    applyPdfBlanks();
+  }
+  // 선택 영역 → 페이지별 아이템 인덱스 범위로 빈칸 생성
+  function pdfBlankFromSelection() {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return false;
+    const layer = $("#docPdfLayer");
+    if (!layer.contains(sel.anchorNode)) return false;
+    let made = false;
+    pdfPages.forEach(pg => {
+      let min = Infinity, max = -1;
+      pg.spans.forEach((s, i) => { if (s.textContent && sel.containsNode(s, true)) { min = Math.min(min, i); max = Math.max(max, i); } });
+      if (max >= 0) { pdfAddBlank(pg.p, min, max); made = true; }
+    });
+    if (made) sel.removeAllRanges();
+    return made;
+  }
+  // 리더 영역 상호작용: 편집 모드면 드래그 선택→빈칸 / 단어 탭→빈칸토글, 학습 모드면 빈칸 탭→개별 공개
+  $("#docPdfLayer").addEventListener("pointerup", (e) => {
+    const span = e.target.closest(".textLayer > span");
+    if (pdfEditing) {
+      if (pdfBlankFromSelection()) return; // 드래그 선택 처리됨
+      if (!span) return;
+      const p = Number(span.closest(".pdf-page").dataset.p);
+      const i = Number(span.dataset.i);
+      const pg = pdfPages.find(x => x.p === p); if (!pg) return;
+      if (pg.itemBlank[i]) { pdfRemoveBlankAt(p, i); return; }
+      const g = pg.wordOf[i]; if (g) pdfAddBlank(p, g.a, g.b); // 단어 전체를 빈칸으로
+      return;
+    }
+    if (span && span.classList.contains("pblank")) {
+      pdfToggleRevealOne(Number(span.closest(".pdf-page").dataset.p), Number(span.dataset.i));
+    }
+  });
+  function setPdfReveal(on) { docRevealed = on; $("#docPdfLayer").classList.toggle("revealed", on); if (on) pdfPages.forEach(pg => pg.spans.forEach(s => s.classList.remove("shown"))); }
+  function setPdfEdit(on) {
+    pdfEditing = on;
+    $("#docPdfLayer").classList.toggle("editing", on);
+    $("#docPdfHint").classList.toggle("hidden", !on);
   }
 
   // iframe 내부에서 실행될 스크립트(부모 스코프 참조 금지). 토큰→빈칸 변환·탭 공개·편집·높이 보고.
@@ -876,14 +1046,14 @@
 
   function syncDocButtons() {
     const isPdf = !!(Store.getDoc(curDocId) || {}).pdfId;
-    // PDF 문서엔 빈칸(공개)·원문편집이 없다 — 해당 버튼 숨기고 '원본 열기' 버튼을 보인다
-    $("#btnDocReveal").classList.toggle("hidden", isPdf);
-    $("#btnDocEdit").classList.toggle("hidden", isPdf);
+    // PDF도 빈칸 암기 지원 — 공개/편집 버튼 그대로 쓰고 '원본 열기'만 추가로 보인다
     $("#btnDocOpenPdf").classList.toggle("hidden", !isPdf);
+    const editing = isPdf ? pdfEditing : docEditing;
     $("#btnDocReveal").textContent = docRevealed ? t("docs.hideAll") : t("docs.revealAll");
-    $("#btnDocEdit").textContent = docEditing ? t("docs.editDone") : t("docs.edit");
-    $("#btnDocEdit").classList.toggle("on", docEditing);
+    $("#btnDocEdit").textContent = editing ? t("docs.editDone") : t("docs.edit");
+    $("#btnDocEdit").classList.toggle("on", editing);
     $("#docEditHint").classList.toggle("hidden", !docEditing || isPdf);
+    $("#docPdfHint").classList.toggle("hidden", !(isPdf && pdfEditing));
   }
 
   function postToFrame(msg) {
@@ -901,8 +1071,14 @@
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch { toast(t("toast.fileFail")); }
   });
-  $("#btnDocReveal").addEventListener("click", () => { docRevealed = !docRevealed; postToFrame({ t: "reveal", on: docRevealed }); syncDocButtons(); });
+  $("#btnDocReveal").addEventListener("click", () => {
+    const isPdf = !!(Store.getDoc(curDocId) || {}).pdfId;
+    if (isPdf) { setPdfReveal(!docRevealed); syncDocButtons(); return; }
+    docRevealed = !docRevealed; postToFrame({ t: "reveal", on: docRevealed }); syncDocButtons();
+  });
   $("#btnDocEdit").addEventListener("click", () => {
+    const isPdf = !!(Store.getDoc(curDocId) || {}).pdfId;
+    if (isPdf) { setPdfEdit(!pdfEditing); syncDocButtons(); return; }
     docEditing = !docEditing;
     if (!docEditing) docRevealed = false;
     postToFrame({ t: "edit", on: docEditing });
