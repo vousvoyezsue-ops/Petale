@@ -483,12 +483,17 @@ const Store = (() => {
     save({ touch: false });
   }
   // 카드가 참조하는 모든 미디어 id
-  const cardMediaIds = c => [c.imageId, c.frontImageId, c.backImageId, c.noteImageId, ...(Array.isArray(c.noteImageIds) ? c.noteImageIds : []), ...(Array.isArray(c.attachments) ? c.attachments.map(a => a && a.id) : [])];
+  const cardMediaIds = c => [c.imageId, c.frontImageId, c.backImageId, c.noteImageId, ...(Array.isArray(c.noteImageIds) ? c.noteImageIds : [])];
+  // 문서가 참조하는 미디어 id(PDF 문서의 pdfId)
+  const docMediaIds = () => state.docs.map(d => d && d.pdfId);
+  function allMediaIds() {
+    return [...state.cards.flatMap(cardMediaIds), ...docMediaIds()].filter(Boolean);
+  }
   function referencedMedia() {
-    return [...new Set(state.cards.flatMap(cardMediaIds).filter(Boolean))];
+    return [...new Set(allMediaIds())];
   }
   function gcMedia() {
-    const used = new Set(state.cards.flatMap(cardMediaIds).filter(Boolean));
+    const used = new Set(allMediaIds());
     for (const id of Object.keys(state.media)) {
       if (!used.has(id)) { delete state.media[id]; mediaDirty = true; }
     }
@@ -574,6 +579,13 @@ const Store = (() => {
     save();
     return doc;
   }
+  // PDF 문서: 본문 대신 pdfId(미디어)로 원본 PDF를 가리킨다. 리더는 pdfId가 있으면 PDF로 렌더.
+  function addPdfDoc(name, pdfId, subject) {
+    const doc = { id: uid(), name: name || "PDF", html: "", css: "", subject: subject || "", created: Date.now(), pdfId };
+    state.docs.push(doc);
+    save();
+    return doc;
+  }
   function updateDoc(id, patch) {
     const d = state.docs.find(x => x.id === id);
     if (d) { Object.assign(d, patch); save(); }
@@ -598,6 +610,7 @@ const Store = (() => {
   function deleteDoc(id) {
     tomb(id);
     state.docs = state.docs.filter(d => d.id !== id);
+    gcMedia(); // PDF 문서였다면 원본 미디어도 회수
     save();
   }
   function getDoc(id) { return state.docs.find(d => d.id === id); }
@@ -706,7 +719,7 @@ const Store = (() => {
     if (newType === "cloze") {
       const { front, indices = [1] } = payload;
       const content = {};
-      ["notes", "noteImageId", "noteImageIds", "attachments", "section", "cardScale", "imageScale"].forEach(k => { if (k in payload) content[k] = payload[k]; });
+      ["notes", "noteImageId", "noteImageIds", "section", "cardScale", "imageScale"].forEach(k => { if (k in payload) content[k] = payload[k]; });
       const noteId = base.clozeNoteId || uid();
       const sorted = [...new Set(indices)].sort((a, b) => a - b);
       Object.assign(base, { type: "cloze", front, back: "", clozeIndex: sorted[0], clozeNoteId: noteId, mtime: now, ...content });
@@ -719,7 +732,7 @@ const Store = (() => {
       const sibs = noteSiblings(base).filter(c => c.id !== base.id);
       if (sibs.length) { const kill = new Set(sibs.map(c => c.id)); tomb([...kill]); state.cards = state.cards.filter(c => !kill.has(c.id)); }
       Object.assign(base, { type: "basic", front, back: back || "", mtime: now });
-      ["notes", "noteImageId", "noteImageIds", "attachments", "backImageId", "frontImageId", "section", "cardScale", "imageScale"].forEach(k => { if (k in payload) base[k] = payload[k]; });
+      ["notes", "noteImageId", "noteImageIds", "backImageId", "frontImageId", "section", "cardScale", "imageScale"].forEach(k => { if (k in payload) base[k] = payload[k]; });
       delete base.clozeIndex; delete base.clozeNoteId;
     }
     gcMedia();
@@ -1136,7 +1149,7 @@ const Store = (() => {
     addMedia, getMedia, putMedia, referencedMedia, gcMedia,
     addCard, updateCard, deleteCard, deleteCards, cardsOf, moveCards, bulkAddCards, syncClozeSiblings, syncOcclusionSiblings, convertCardType, replaceDeckCards, mergeDeckCards,
     sectionsOf, setSection,
-    addDoc, updateDoc, deleteDoc, getDoc, importSharedDocs,
+    addDoc, addPdfDoc, updateDoc, deleteDoc, getDoc, importSharedDocs,
     applyReview, undoReview, newIntroducedToday, finishRound,
     resetDeckSchedule, exportDeckBundle, importDeckBundle,
     deckCounts, streak, forecast, retention, exportDeckCSV,
