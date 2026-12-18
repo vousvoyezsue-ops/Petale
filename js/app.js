@@ -695,6 +695,7 @@
     }
     // HTML 문서: pdf 레이어 정리 후 iframe 렌더
     layer.classList.add("hidden");
+    $("#docOcrBar").classList.add("hidden");
     teardownPdf();
     frame.classList.remove("hidden", "pdf");
     frame.style.height = "";
@@ -722,6 +723,7 @@
     pdfPages = [];
     const layer = $("#docPdfLayer");
     if (layer) { layer.innerHTML = ""; layer.classList.remove("editing", "revealed"); }
+    const bar = $("#docOcrBar"); if (bar) bar.classList.add("hidden");
   }
   function pdfBlanksOf(doc) { return Array.isArray(doc.pdfBlanks) ? doc.pdfBlanks : []; }
   function savePdfBlanks(blanks) {
@@ -760,6 +762,7 @@
       layer.innerHTML = "";
       const width = Math.min(layer.clientWidth || 720, 900);
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      let textItemCount = 0;
       for (let p = 1; p <= pdf.numPages; p++) {
         const pg = await pdf.getPage(p);
         if (token !== pdfRenderToken) return;
@@ -780,32 +783,55 @@
         tl.style.width = vp.width + "px"; tl.style.height = vp.height + "px";
         tl.style.setProperty("--scale-factor", scale);
         pageDiv.appendChild(tl);
+        const blanksLayer = document.createElement("div");
+        blanksLayer.className = "pdf-blanks";
+        pageDiv.appendChild(blanksLayer);
         layer.appendChild(pageDiv);
         await pg.render({ canvasContext: ctx, viewport: vp }).promise;
         if (token !== pdfRenderToken) return;
         const tc = await pg.getTextContent();
+        textItemCount += tc.items.filter(it => it.str && it.str.trim()).length;
         const divs = [];
         await window.pdfjsLib.renderTextLayer({ textContentSource: tc, container: tl, viewport: vp, textDivs: divs }).promise;
         if (token !== pdfRenderToken) return;
         const spans = [...tl.querySelectorAll("span")];
         spans.forEach((s, i) => { s.dataset.i = i; });
         const { words, wordOf } = computeWords(tc.items.map(it => it.str));
-        pdfPages.push({ p, spans, words, wordOf, itemBlank: [] });
+        pdfPages.push({ p, spans, words, wordOf, itemBlank: [], canvas, blanksLayer });
       }
       applyPdfBlanks();
+      // 스캔(이미지) 문서 판별: 추출되는 글자가 거의 없으면 OCR 안내를 띄운다
+      const scanned = textItemCount < Math.max(8, pdf.numPages * 4);
+      updateOcrBar(scanned);
     } catch (e) {
       if (token === pdfRenderToken) layer.innerHTML = `<p class="list-empty">${t("toast.fileFail")}</p>`;
     }
   }
+  const isRectBlank = bl => bl && Array.isArray(bl.r);
   function applyPdfBlanks() {
     const doc = Store.getDoc(curDocId); if (!doc) return;
     const byPage = {};
     pdfBlanksOf(doc).forEach(bl => { (byPage[bl.p] = byPage[bl.p] || []).push(bl); });
     pdfPages.forEach(pg => {
+      const here = byPage[pg.p] || [];
+      // 텍스트 아이템 빈칸(글자층)
       const itemBlank = new Array(pg.spans.length).fill(null);
-      (byPage[pg.p] || []).forEach(bl => { for (let i = bl.a; i <= bl.b && i < itemBlank.length; i++) itemBlank[i] = bl; });
+      here.filter(bl => !isRectBlank(bl)).forEach(bl => { for (let i = bl.a; i <= bl.b && i < itemBlank.length; i++) itemBlank[i] = bl; });
       pg.itemBlank = itemBlank;
       pg.spans.forEach((s, i) => { s.classList.toggle("pblank", !!itemBlank[i]); s.classList.remove("shown"); });
+      // 사각형 빈칸(OCR): 오버레이 박스로 그린다
+      if (pg.blanksLayer) {
+        pg.blanksLayer.innerHTML = "";
+        here.filter(isRectBlank).forEach((bl, idx) => {
+          const [x, y, w, h] = bl.r;
+          const box = document.createElement("div");
+          box.className = "pdf-blank-box";
+          box.style.left = (x * 100) + "%"; box.style.top = (y * 100) + "%";
+          box.style.width = (w * 100) + "%"; box.style.height = (h * 100) + "%";
+          box.dataset.p = pg.p; box.dataset.rk = `${bl.r.join(",")}`;
+          pg.blanksLayer.appendChild(box);
+        });
+      }
     });
     $("#docPdfLayer").classList.toggle("revealed", docRevealed);
   }
@@ -849,8 +875,20 @@
     if (made) sel.removeAllRanges();
     return made;
   }
-  // 리더 영역 상호작용: 편집 모드면 드래그 선택→빈칸 / 단어 탭→빈칸토글, 학습 모드면 빈칸 탭→개별 공개
+  function pdfRemoveRectBlank(p, rk) {
+    const doc = Store.getDoc(curDocId); if (!doc) return;
+    savePdfBlanks(pdfBlanksOf(doc).filter(x => !(isRectBlank(x) && x.p === p && x.r.join(",") === rk)));
+    applyPdfBlanks();
+  }
+  // 리더 영역 상호작용: 편집 모드면 드래그 선택→빈칸 / 단어·OCR빈칸 탭→토글, 학습 모드면 빈칸 탭→개별 공개
   $("#docPdfLayer").addEventListener("pointerup", (e) => {
+    const box = e.target.closest(".pdf-blank-box");
+    if (box) { // OCR 사각형 빈칸
+      const p = Number(box.dataset.p);
+      if (pdfEditing) pdfRemoveRectBlank(p, box.dataset.rk);
+      else box.classList.toggle("shown");
+      return;
+    }
     const span = e.target.closest(".textLayer > span");
     if (pdfEditing) {
       if (pdfBlankFromSelection()) return; // 드래그 선택 처리됨
@@ -866,12 +904,147 @@
       pdfToggleRevealOne(Number(span.closest(".pdf-page").dataset.p), Number(span.dataset.i));
     }
   });
-  function setPdfReveal(on) { docRevealed = on; $("#docPdfLayer").classList.toggle("revealed", on); if (on) pdfPages.forEach(pg => pg.spans.forEach(s => s.classList.remove("shown"))); }
+  function setPdfReveal(on) {
+    docRevealed = on;
+    $("#docPdfLayer").classList.toggle("revealed", on);
+    if (on) pdfPages.forEach(pg => { pg.spans.forEach(s => s.classList.remove("shown")); pg.blanksLayer && pg.blanksLayer.querySelectorAll(".shown").forEach(b => b.classList.remove("shown")); });
+  }
   function setPdfEdit(on) {
     pdfEditing = on;
     $("#docPdfLayer").classList.toggle("editing", on);
     $("#docPdfHint").classList.toggle("hidden", !on);
   }
+
+  /* ── 스캔 PDF 자동 빈칸 (OCR, tesseract.js) ──
+     글자가 이미지라 추출할 텍스트가 없는 문서: OCR로 단어와 위치를 읽어 키워드를 자동 빈칸 처리.
+     OCR 빈칸은 사각형({p, r:[x,y,w,h] 정규화}). 무거운 엔진은 쓸 때만 내려받는다. */
+  let tessLib = null, tessWorker = null, ocrRunning = false;
+  function ensureTesseract() {
+    if (tessLib) return Promise.resolve(tessLib);
+    if (typeof window.Tesseract !== "undefined") { tessLib = window.Tesseract; return Promise.resolve(tessLib); }
+    return new Promise((res, rej) => {
+      const s = document.createElement("script");
+      s.src = "vendor/tesseract/tesseract.min.js";
+      s.onload = () => { tessLib = window.Tesseract; tessLib ? res(tessLib) : rej(new Error("no Tesseract")); };
+      s.onerror = () => rej(new Error("load fail"));
+      document.head.appendChild(s);
+    });
+  }
+  async function getTessWorker() {
+    if (tessWorker) return tessWorker;
+    const T = await ensureTesseract();
+    tessWorker = await T.createWorker("kor+eng", 1, {
+      workerPath: "vendor/tesseract/worker.min.js",
+      corePath: "vendor/tesseract/",
+      langPath: "vendor/tesseract/lang",
+      gzip: true,
+    });
+    return tessWorker;
+  }
+  // 흔한 한국어 기능어(조사·접속·흔한 서술어) — 키워드에서 제외
+  const OCR_STOP = new Set(("그리고 그러나 하지만 또는 또한 따라서 그래서 때문 통해 통하여 위해 위하여 대한 대해 관한 관해 "
+    + "이다 한다 된다 있다 없다 하는 되는 하여 되어 에서 에게 으로 로서 로써 까지 부터 보다 처럼 만큼 때 등 및 즉 각 더 또 이 그 저 수 것 들").split(/\s+/));
+  // 한 글자 조사 등(어절 끝에 붙는) — 어절 전체를 빈칸하므로 참고용
+  function ocrCleanLen(s) { return (s.match(/[가-힣A-Za-z0-9]/g) || []).length; }
+  // OCR 단어들을 '어절'로 병합(같은 줄 + 가로 간격이 좁으면 한 덩어리)
+  function ocrMergeTerms(words) {
+    const ws = words
+      .filter(w => w.text && w.text.trim() && w.bbox && isFinite(w.confidence))
+      .map(w => ({ t: w.text.trim(), c: w.confidence, x0: w.bbox.x0, y0: w.bbox.y0, x1: w.bbox.x1, y1: w.bbox.y1 }));
+    if (!ws.length) return [];
+    const widths = ws.map(w => (w.x1 - w.x0) / Math.max(1, ocrCleanLen(w.t))).filter(v => v > 0).sort((a, b) => a - b);
+    const cw = widths[Math.floor(widths.length / 2)] || 20; // 글자 폭 중앙값
+    // 줄 기준 정렬: y0 가까우면 같은 줄
+    ws.sort((a, b) => (Math.abs(a.y0 - b.y0) > (a.y1 - a.y0) * 0.6 ? a.y0 - b.y0 : a.x0 - b.x0));
+    const terms = [];
+    let cur = null;
+    for (const w of ws) {
+      if (cur && Math.abs(w.y0 - cur.y0) <= (cur.y1 - cur.y0) * 0.6 && (w.x0 - cur.x1) < cw * 0.6) {
+        cur.t += w.t; cur.x1 = Math.max(cur.x1, w.x1); cur.y1 = Math.max(cur.y1, w.y1); cur.y0 = Math.min(cur.y0, w.y0); cur.cs.push(w.c);
+      } else {
+        if (cur) terms.push(cur);
+        cur = { t: w.t, x0: w.x0, y0: w.y0, x1: w.x1, y1: w.y1, cs: [w.c] };
+      }
+    }
+    if (cur) terms.push(cur);
+    return terms.map(tm => ({ ...tm, conf: tm.cs.reduce((a, b) => a + b, 0) / tm.cs.length }));
+  }
+  // 키워드 점수 — 길수록·영문/숫자 포함·긴 한글일수록 높게, 기능어/짧은 말은 제외
+  function ocrScore(term) {
+    const raw = term.t;
+    const cleaned = raw.replace(/[^가-힣A-Za-z0-9]/g, "");
+    const len = cleaned.length;
+    if (len < 2) return -1;
+    if (OCR_STOP.has(cleaned)) return -1;
+    if (term.conf < 55) return -1;
+    let s = Math.min(len, 6);
+    if (/[A-Za-z]{2,}/.test(cleaned)) s += 3;          // 영문 용어
+    if (/[0-9]/.test(cleaned)) s += 2;                 // 수치
+    if ((cleaned.match(/[가-힣]/g) || []).length >= 3) s += 2; // 긴 한글어
+    return s;
+  }
+  // 페이지 OCR 결과 → 사각형 빈칸들(정규화 좌표). 상위 점수 어절만, 과하지 않게 제한.
+  function ocrKeywordRects(p, words, cw, ch) {
+    const terms = ocrMergeTerms(words).map(tm => ({ tm, s: ocrScore(tm) })).filter(o => o.s > 2);
+    if (!terms.length) return [];
+    terms.sort((a, b) => b.s - a.s);
+    const total = ocrMergeTerms(words).length || terms.length;
+    const n = Math.max(1, Math.min(14, Math.round(total * 0.22)));
+    const pad = 0.004;
+    return terms.slice(0, n).map(({ tm }) => ({
+      p,
+      r: [
+        Math.max(0, tm.x0 / cw - pad),
+        Math.max(0, tm.y0 / ch - pad),
+        Math.min(1, (tm.x1 - tm.x0) / cw + pad * 2),
+        Math.min(1, (tm.y1 - tm.y0) / ch + pad * 2),
+      ],
+    }));
+  }
+  function updateOcrBar(scanned) {
+    const doc = Store.getDoc(curDocId);
+    const bar = $("#docOcrBar");
+    const hasBlanks = doc && pdfBlanksOf(doc).length > 0;
+    // 스캔 문서이고 아직 빈칸이 없을 때만 OCR 안내를 띄운다
+    bar.classList.toggle("hidden", !(scanned && !hasBlanks && !ocrRunning));
+    $("#btnDocOcr").disabled = false;
+    $("#docOcrProg").textContent = "";
+  }
+  async function runDocOcr() {
+    const doc = Store.getDoc(curDocId);
+    if (!doc || !doc.pdfId || ocrRunning || !pdfPages.length) return;
+    ocrRunning = true;
+    $("#btnDocOcr").disabled = true;
+    const prog = $("#docOcrProg");
+    const token = pdfRenderToken;
+    try {
+      prog.textContent = t("docs.ocrLoading");
+      const worker = await getTessWorker();
+      const pages = pdfPages.slice();
+      const blanks = [];
+      for (let idx = 0; idx < pages.length; idx++) {
+        if (token !== pdfRenderToken) { ocrRunning = false; return; } // 문서 전환됨
+        const pg = pages[idx];
+        prog.textContent = t("docs.ocrProg", { a: idx + 1, b: pages.length });
+        const { data } = await worker.recognize(pg.canvas, {}, { blocks: true });
+        const rects = ocrKeywordRects(pg.p, data.words || [], pg.canvas.width, pg.canvas.height);
+        blanks.push(...rects);
+      }
+      if (token !== pdfRenderToken) { ocrRunning = false; return; }
+      savePdfBlanks(blanks);
+      Store.updateDoc(curDocId, { ocrDone: true });
+      ocrRunning = false;
+      applyPdfBlanks();
+      $("#docOcrBar").classList.add("hidden");
+      toast(blanks.length ? t("docs.ocrDone", { n: blanks.length }) : t("docs.ocrNone"));
+    } catch (e) {
+      ocrRunning = false;
+      $("#btnDocOcr").disabled = false;
+      prog.textContent = "";
+      toast(t("docs.ocrFail"));
+    }
+  }
+  $("#btnDocOcr").addEventListener("click", runDocOcr);
 
   // iframe 내부에서 실행될 스크립트(부모 스코프 참조 금지). 토큰→빈칸 변환·탭 공개·편집·높이 보고.
   function docFrameScript() {
