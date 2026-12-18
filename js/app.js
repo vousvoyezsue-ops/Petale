@@ -1009,16 +1009,25 @@
     const doc = Store.getDoc(curDocId);
     const bar = $("#docOcrBar");
     const hasBlanks = doc && pdfBlanksOf(doc).length > 0;
-    // 스캔 문서이고 아직 빈칸이 없을 때만 OCR 안내를 띄운다
+    // 스캔 문서이고 아직 빈칸이 없을 때만 큰 안내 바를 띄운다(감지 못해도 액션 버튼으로 항상 가능)
     bar.classList.toggle("hidden", !(scanned && !hasBlanks && !ocrRunning));
+    bar.querySelector(".ocr-msg").textContent = t("docs.ocrBar");
+    $("#btnDocOcr").classList.remove("hidden");
     $("#btnDocOcr").disabled = false;
     $("#docOcrProg").textContent = "";
   }
   async function runDocOcr() {
     const doc = Store.getDoc(curDocId);
-    if (!doc || !doc.pdfId || ocrRunning || !pdfPages.length) return;
+    if (!doc || !doc.pdfId || ocrRunning) return;
+    if (!pdfPages.length) { toast(t("docs.ocrWait")); return; } // 아직 렌더 전 — 잠시 후 다시
     ocrRunning = true;
     $("#btnDocOcr").disabled = true;
+    $("#btnDocOcrAct").disabled = true;
+    // 액션 버튼으로 실행할 때도 진행률이 보이도록 바를 띄운다
+    const bar = $("#docOcrBar");
+    bar.classList.remove("hidden");
+    bar.querySelector(".ocr-msg").textContent = t("docs.ocrRunning");
+    $("#btnDocOcr").classList.add("hidden"); // 실행 중엔 바 안의 시작 버튼 숨김(진행률만)
     const prog = $("#docOcrProg");
     const token = pdfRenderToken;
     try {
@@ -1046,16 +1055,19 @@
       }
       ocrOnLog = null;
       if (token !== pdfRenderToken) { ocrRunning = false; return; }
-      savePdfBlanks(blanks);
+      // 손으로 만든 텍스트 빈칸은 유지하고, OCR 사각형 빈칸만 새로 반영(재실행 시 중복 방지)
+      const kept = pdfBlanksOf(Store.getDoc(curDocId)).filter(b => !isRectBlank(b));
+      savePdfBlanks([...kept, ...blanks]);
       Store.updateDoc(curDocId, { ocrDone: true });
       ocrRunning = false;
+      $("#btnDocOcr").disabled = false; $("#btnDocOcrAct").disabled = false; $("#btnDocOcr").classList.remove("hidden");
       applyPdfBlanks();
       $("#docOcrBar").classList.add("hidden");
       toast(blanks.length ? t("docs.ocrDone", { n: blanks.length }) : t("docs.ocrNone"));
     } catch (e) {
       ocrRunning = false;
       ocrOnLog = null;
-      $("#btnDocOcr").disabled = false;
+      $("#btnDocOcr").disabled = false; $("#btnDocOcrAct").disabled = false; $("#btnDocOcr").classList.remove("hidden");
       // 실제 오류를 화면에 남겨 원인 파악이 되도록(조용히 실패하지 않게)
       const msg = (e && (e.message || e.name)) ? String(e.message || e.name) : String(e);
       prog.textContent = t("docs.ocrFail") + " — " + msg;
@@ -1064,6 +1076,7 @@
     }
   }
   $("#btnDocOcr").addEventListener("click", runDocOcr);
+  $("#btnDocOcrAct").addEventListener("click", runDocOcr);
 
   // iframe 내부에서 실행될 스크립트(부모 스코프 참조 금지). 토큰→빈칸 변환·탭 공개·편집·높이 보고.
   function docFrameScript() {
@@ -1238,8 +1251,9 @@
 
   function syncDocButtons() {
     const isPdf = !!(Store.getDoc(curDocId) || {}).pdfId;
-    // PDF도 빈칸 암기 지원 — 공개/편집 버튼 그대로 쓰고 '원본 열기'만 추가로 보인다
+    // PDF도 빈칸 암기 지원 — 공개/편집 버튼 그대로 쓰고 '원본 열기'·'OCR 자동빈칸'을 추가로 보인다
     $("#btnDocOpenPdf").classList.toggle("hidden", !isPdf);
+    $("#btnDocOcrAct").classList.toggle("hidden", !isPdf); // 스캔 감지와 무관하게 PDF면 항상 제공
     const editing = isPdf ? pdfEditing : docEditing;
     $("#btnDocReveal").textContent = docRevealed ? t("docs.hideAll") : t("docs.revealAll");
     $("#btnDocEdit").textContent = editing ? t("docs.editDone") : t("docs.edit");
