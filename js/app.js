@@ -713,9 +713,11 @@
   let pdfEditing = false;   // 빈칸 편집 모드
   let pdfWorkerSet = false;
   function pdfReady() { return typeof window.pdfjsLib !== "undefined"; }
+  // 배포 경로(예: /Petale/)에 상관없이 안전하게 — 문서 기준 절대 URL로 변환
+  const vendorURL = (rel) => new URL(rel, document.baseURI).href;
   function ensurePdfWorker() {
     if (pdfWorkerSet || !pdfReady()) return;
-    window.pdfjsLib.GlobalWorkerOptions.workerSrc = "vendor/pdfjs/pdf.worker.min.js";
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = vendorURL("vendor/pdfjs/pdf.worker.min.js");
     pdfWorkerSet = true;
   }
   function teardownPdf() {
@@ -924,20 +926,22 @@
     if (typeof window.Tesseract !== "undefined") { tessLib = window.Tesseract; return Promise.resolve(tessLib); }
     return new Promise((res, rej) => {
       const s = document.createElement("script");
-      s.src = "vendor/tesseract/tesseract.min.js";
+      s.src = vendorURL("vendor/tesseract/tesseract.min.js");
       s.onload = () => { tessLib = window.Tesseract; tessLib ? res(tessLib) : rej(new Error("no Tesseract")); };
-      s.onerror = () => rej(new Error("load fail"));
+      s.onerror = () => rej(new Error("엔진 스크립트 로드 실패"));
       document.head.appendChild(s);
     });
   }
+  let ocrOnLog = null;
   async function getTessWorker() {
     if (tessWorker) return tessWorker;
     const T = await ensureTesseract();
     tessWorker = await T.createWorker("kor+eng", 1, {
-      workerPath: "vendor/tesseract/worker.min.js",
-      corePath: "vendor/tesseract/",
-      langPath: "vendor/tesseract/lang",
+      workerPath: vendorURL("vendor/tesseract/worker.min.js"),
+      corePath: vendorURL("vendor/tesseract/"),
+      langPath: vendorURL("vendor/tesseract/lang"),
       gzip: true,
+      logger: (m) => { if (ocrOnLog) ocrOnLog(m); },
     });
     return tessWorker;
   }
@@ -1019,17 +1023,28 @@
     const token = pdfRenderToken;
     try {
       prog.textContent = t("docs.ocrLoading");
+      // 엔진·언어데이터 내려받기 진행률을 보여줘 '멈춘 것처럼' 보이지 않게
+      ocrOnLog = (m) => {
+        if (!m || token !== pdfRenderToken) return;
+        const pct = m.progress != null ? ` ${Math.round(m.progress * 100)}%` : "";
+        if (/core|wasm/i.test(m.status)) prog.textContent = t("docs.ocrDl") + pct;
+        else if (/lang|traineddata/i.test(m.status)) prog.textContent = t("docs.ocrDlLang") + pct;
+        else if (/initial/i.test(m.status)) prog.textContent = t("docs.ocrInit");
+      };
       const worker = await getTessWorker();
       const pages = pdfPages.slice();
       const blanks = [];
       for (let idx = 0; idx < pages.length; idx++) {
-        if (token !== pdfRenderToken) { ocrRunning = false; return; } // 문서 전환됨
+        if (token !== pdfRenderToken) { ocrRunning = false; ocrOnLog = null; return; } // 문서 전환됨
         const pg = pages[idx];
-        prog.textContent = t("docs.ocrProg", { a: idx + 1, b: pages.length });
+        const label = t("docs.ocrProg", { a: idx + 1, b: pages.length });
+        prog.textContent = label;
+        ocrOnLog = (m) => { if (m && token === pdfRenderToken && /recogniz/i.test(m.status || "")) prog.textContent = label + (m.progress != null ? ` ${Math.round(m.progress * 100)}%` : ""); };
         const { data } = await worker.recognize(pg.canvas, {}, { blocks: true });
         const rects = ocrKeywordRects(pg.p, data.words || [], pg.canvas.width, pg.canvas.height);
         blanks.push(...rects);
       }
+      ocrOnLog = null;
       if (token !== pdfRenderToken) { ocrRunning = false; return; }
       savePdfBlanks(blanks);
       Store.updateDoc(curDocId, { ocrDone: true });
@@ -1039,8 +1054,12 @@
       toast(blanks.length ? t("docs.ocrDone", { n: blanks.length }) : t("docs.ocrNone"));
     } catch (e) {
       ocrRunning = false;
+      ocrOnLog = null;
       $("#btnDocOcr").disabled = false;
-      prog.textContent = "";
+      // 실제 오류를 화면에 남겨 원인 파악이 되도록(조용히 실패하지 않게)
+      const msg = (e && (e.message || e.name)) ? String(e.message || e.name) : String(e);
+      prog.textContent = t("docs.ocrFail") + " — " + msg;
+      console.error("[OCR]", e);
       toast(t("docs.ocrFail"));
     }
   }
