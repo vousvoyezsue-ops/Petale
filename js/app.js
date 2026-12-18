@@ -2698,6 +2698,10 @@
     $("#sectionList").innerHTML = Store.sectionsOf(currentDeckId).map(s => `<option value="${escapeHTML(s)}">`).join("");
     noteImages = existingNoteIds(card).map(id => Store.getMedia(id)).filter(Boolean);
     renderNoteImagePreview();
+    noteFiles = (Array.isArray(card?.attachments) ? card.attachments : [])
+      .map(a => { const data = a && Store.getMedia(a.id); return data ? { id: a.id, name: a.name || "file", type: a.type || "", data } : null; })
+      .filter(Boolean);
+    renderNoteFilePreview();
     backImageData = card?.backImageId ? (Store.getMedia(card.backImageId) || null) : null;
     renderBackImagePreview();
     frontImageData = card?.frontImageId ? (Store.getMedia(card.frontImageId) || null) : null;
@@ -2814,6 +2818,57 @@
     }
   });
 
+  /* ── 문서·PDF 첨부 — 메모에 파일을 붙여 학습·뷰어에서 열람/내려받기 ── */
+  let noteFiles = []; // 현재 모달의 첨부 목록 [{ id?, name, type, data(dataURL) }]
+  const ATTACH_MAX_BYTES = 10 * 1024 * 1024; // 파일 1개 최대 10MB (클라우드 동기화가 하나의 JSON이라 과도한 크기 방지)
+  // 확장자/타입으로 간단한 아이콘 선택
+  function fileIcon(type, name) {
+    const s = `${type || ""} ${name || ""}`.toLowerCase();
+    if (/pdf/.test(s)) return "📕";
+    if (/\.(docx?|hwpx?|odt|rtf)\b|word/.test(s)) return "📘";
+    if (/\.(pptx?|odp)\b|powerpoint|presentation/.test(s)) return "📙";
+    if (/\.(xlsx?|csv|ods)\b|sheet|excel/.test(s)) return "📗";
+    return "📄";
+  }
+  function fileToAttachment(file) {
+    return new Promise((resolve, reject) => {
+      if (file.size > ATTACH_MAX_BYTES) { reject(new Error("too-big")); return; }
+      const reader = new FileReader();
+      reader.onload = () => resolve({ name: file.name || "file", type: file.type || "", data: reader.result });
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  }
+  function renderNoteFilePreview() {
+    const wrap = $("#noteFilePreview");
+    wrap.innerHTML = noteFiles.map((f, i) =>
+      `<div class="note-file-chip"><span class="nf-ic">${fileIcon(f.type, f.name)}</span><span class="nf-name">${escapeHTML(f.name)}</span><button type="button" class="note-file-remove" data-i="${i}" title="${t("cardModal.removeFile")}">✕</button></div>`
+    ).join("");
+    wrap.classList.toggle("hidden", !noteFiles.length);
+    wrap.querySelectorAll(".note-file-remove").forEach(btn =>
+      btn.addEventListener("click", () => { noteFiles.splice(Number(btn.dataset.i), 1); renderNoteFilePreview(); }));
+  }
+  // 저장 시 첨부를 media 로 커밋 — 안 바뀐 건 기존 id 재사용. 반환: [{ id, name, type }]
+  function commitAttachments(existing) {
+    const prev = existing || [];
+    return noteFiles.map(f => {
+      if (f.id && Store.getMedia(f.id) === f.data) return { id: f.id, name: f.name, type: f.type };
+      const hit = prev.find(a => a && Store.getMedia(a.id) === f.data);
+      const id = (hit && hit.id) || Store.addMedia(f.data);
+      return { id, name: f.name, type: f.type };
+    });
+  }
+  $("#noteFileBtn").addEventListener("click", () => $("#noteFileFile").click());
+  $("#noteFileFile").addEventListener("change", async (e) => {
+    const files = [...e.target.files];
+    e.target.value = "";
+    for (const f of files) {
+      try { noteFiles.push(await fileToAttachment(f)); }
+      catch (err) { toast(t(err && err.message === "too-big" ? "toast.fileTooBig" : "toast.fileFail")); }
+    }
+    renderNoteFilePreview();
+  });
+
   /* ── 답(back) 이미지 첨부 — 메모 이미지와 동일 방식 ── */
   let backImageData = null; // 현재 모달의 답 이미지 dataURL
   function renderBackImagePreview() {
@@ -2921,12 +2976,13 @@
     const editCard = editingCardId ? Store.state.cards.find(c => c.id === editingCardId) : null;
     const noteImageIds = commitNoteImages(existingNoteIds(editCard));
     const noteImageId = noteImageIds[0] || null; // 구버전 호환용 첫 이미지
+    const attachments = commitAttachments(editCard?.attachments);
     const backImageId = commitBackImage(editCard?.backImageId);
     const frontImageId = commitFrontImage(editCard?.frontImageId);
 
     // 이미지 가리기 편집: 헤더 + 메모만
     if (editCard?.type === "occlusion") {
-      Store.updateCard(editingCardId, { front: $("#occHeaderInput").value.trim(), notes, noteImageId, noteImageIds, ...scaleValues() });
+      Store.updateCard(editingCardId, { front: $("#occHeaderInput").value.trim(), notes, noteImageId, noteImageIds, attachments, ...scaleValues() });
       Store.setSection(editingCardId, section); // 같은 노트의 형제 카드에도 섹션 반영
       toast(t("toast.cardUpdated"));
       afterCardSaved();
@@ -2940,15 +2996,15 @@
       if (editingCardId) {
         if (editCard && editCard.type === "cloze") {
           // 같은 노트에서 나온 형제 빈칸 카드들에 본문·메모·배율을 함께 반영(빈칸 추가·삭제 포함)
-          Store.syncClozeSiblings(editingCardId, text, indices, { notes, noteImageId, noteImageIds, section, ...scaleValues() });
+          Store.syncClozeSiblings(editingCardId, text, indices, { notes, noteImageId, noteImageIds, attachments, section, ...scaleValues() });
         } else {
           // 기본 → 빈칸 형식 변환(학습 일정 유지)
-          Store.convertCardType(editingCardId, "cloze", { front: text, indices, notes, noteImageId, noteImageIds, section, ...scaleValues() });
+          Store.convertCardType(editingCardId, "cloze", { front: text, indices, notes, noteImageId, noteImageIds, attachments, section, ...scaleValues() });
         }
         toast(t("toast.cardUpdated"));
       } else {
         const noteId = "n" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-        const rows = indices.map(idx => ({ type: "cloze", front: text, back: "", clozeIndex: idx, clozeNoteId: noteId, notes, noteImageId, noteImageIds, section, ...scaleValues() }));
+        const rows = indices.map(idx => ({ type: "cloze", front: text, back: "", clozeIndex: idx, clozeNoteId: noteId, notes, noteImageId, noteImageIds, attachments, section, ...scaleValues() }));
         const ok = Store.bulkAddCards(currentDeckId, rows);
         toast(ok ? t("toast.cardsAdded", { n: rows.length }) : t("toast.storageFull"));
       }
@@ -2966,7 +3022,7 @@
       if (richIsEmpty($("#selectPromptInput")) || correctN < 1 || (!autoWrong && options.length < 2)) {
         e.preventDefault(); toast(t(autoWrong ? "toast.selectNeededAuto" : "toast.selectNeeded")); return;
       }
-      const payload = { type: "select", front: prompt, options, autoWrong, autoWrongN, notes, noteImageId, noteImageIds, section, ...scaleValues() };
+      const payload = { type: "select", front: prompt, options, autoWrong, autoWrongN, notes, noteImageId, noteImageIds, attachments, section, ...scaleValues() };
       if (editingCardId) { Store.updateCard(editingCardId, payload); toast(t("toast.cardUpdated")); }
       else { const ok = Store.bulkAddCards(currentDeckId, [payload]); toast(ok ? t("toast.cardAdded") : t("toast.storageFull")); }
       afterCardSaved();
@@ -2978,23 +3034,23 @@
     if (richIsEmpty($("#cardFrontInput")) || richIsEmpty($("#cardBackInput"))) { e.preventDefault(); return; }
     if (editingCardId && editCard && editCard.type !== "basic") {
       // 빈칸 → 기본 형식 변환(형제 빈칸 카드는 한 장으로 합치고 학습 일정 유지)
-      Store.convertCardType(editingCardId, "basic", { front, back, notes, noteImageId, noteImageIds, backImageId, frontImageId, section, ...scaleValues() });
+      Store.convertCardType(editingCardId, "basic", { front, back, notes, noteImageId, noteImageIds, attachments, backImageId, frontImageId, section, ...scaleValues() });
       toast(t("toast.cardUpdated"));
     } else if (editingCardId) {
-      Store.updateCard(editingCardId, { front, back, notes, noteImageId, noteImageIds, backImageId, frontImageId, section, ...scaleValues() });
+      Store.updateCard(editingCardId, { front, back, notes, noteImageId, noteImageIds, attachments, backImageId, frontImageId, section, ...scaleValues() });
       // 편집 화면에서 역방향 체크 → 이 카드의 반대 방향 카드를 (이 카드와 같은 덱에) 새로 추가.
       // currentDeckId는 복습 플래너로 학습 중이면 이 카드의 덱이 아닐 수 있으므로 카드의 deckId를 쓴다.
       if ($("#cardReversed").checked) {
-        const rev = [{ type: "basic", front: back, back: front, notes, noteImageId, noteImageIds, frontImageId: backImageId, backImageId: frontImageId, section, ...scaleValues() }];
+        const rev = [{ type: "basic", front: back, back: front, notes, noteImageId, noteImageIds, attachments, frontImageId: backImageId, backImageId: frontImageId, section, ...scaleValues() }];
         const ok = Store.bulkAddCards(editCard ? editCard.deckId : currentDeckId, rev);
         toast(ok ? t("toast.reversedAdded") : t("toast.storageFull"));
       } else {
         toast(t("toast.cardUpdated"));
       }
     } else {
-      const rows = [{ type: "basic", front, back, notes, noteImageId, noteImageIds, backImageId, frontImageId, section, ...scaleValues() }];
+      const rows = [{ type: "basic", front, back, notes, noteImageId, noteImageIds, attachments, backImageId, frontImageId, section, ...scaleValues() }];
       // 역방향 자동 카드: 답 이미지는 뒷면(원래 답)에 붙어 있으므로 앞면이 되는 쪽(frontImageId)으로 옮긴다
-      if ($("#cardReversed").checked) rows.push({ type: "basic", front: back, back: front, notes, noteImageId, noteImageIds, frontImageId: backImageId, backImageId: frontImageId, section, ...scaleValues() });
+      if ($("#cardReversed").checked) rows.push({ type: "basic", front: back, back: front, notes, noteImageId, noteImageIds, attachments, frontImageId: backImageId, backImageId: frontImageId, section, ...scaleValues() });
       const ok = Store.bulkAddCards(currentDeckId, rows);
       toast(ok ? (rows.length > 1 ? t("toast.cardsAdded", { n: rows.length }) : t("toast.cardAdded")) : t("toast.storageFull"));
     }
@@ -3117,6 +3173,41 @@
     parent.normalize();
     if (first) { try { r.setStartBefore(first); r.setEndAfter(last || first); sel.removeAllRanges(); sel.addRange(r); } catch { /* 무시 */ } }
   }
+  // 형광펜을 '선택과 겹치는 텍스트 노드'마다 각각 span으로 감싼다 — 목록·표·여러 줄을
+  // 가로질러도 블록 구조를 그대로 둬 형식이 안 깨진다. (extractContents가 구조를 뭉개던 문제 해결)
+  function highlightSelection(field, val) {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return false;
+    const range = sel.getRangeAt(0);
+    if (!field.contains(range.commonAncestorContainer)) return false;
+    const walker = document.createTreeWalker(field, NodeFilter.SHOW_TEXT, null);
+    const nodes = [];
+    let n;
+    while ((n = walker.nextNode())) {
+      if (!n.nodeValue || !n.nodeValue.trim()) continue;
+      if (n.parentElement && n.parentElement.closest(".hl")) continue; // 이미 강조됨
+      if (range.intersectsNode(n)) nodes.push(n);
+    }
+    if (!nodes.length && range.startContainer.nodeType === 3) nodes.push(range.startContainer);
+    const made = [];
+    for (const tn of nodes) {
+      let s = 0, e = tn.nodeValue.length;
+      if (tn === range.startContainer) s = range.startOffset;
+      if (tn === range.endContainer) e = range.endOffset;
+      if (s >= e) continue;
+      const r = document.createRange();
+      r.setStart(tn, s); r.setEnd(tn, e);
+      const span = document.createElement("span");
+      span.className = "hl"; span.style.setProperty("--hl", val);
+      try { r.surroundContents(span); made.push(span); } catch { /* 이 노드는 건너뜀 */ }
+    }
+    if (made.length) {
+      const nr = document.createRange();
+      nr.setStartBefore(made[0]); nr.setEndAfter(made[made.length - 1]);
+      sel.removeAllRanges(); sel.addRange(nr);
+    }
+    return made.length > 0;
+  }
   // 형광펜 토글: 이미 같은 색이면 제거, 다른 색이면 교체, 없으면 선택 영역에 적용
   function toggleHighlight(field, val) {
     const sel = window.getSelection();
@@ -3129,7 +3220,7 @@
       hit.style.setProperty("--hl", val); hit.classList.add("hl"); hit.style.removeProperty("background-color"); // 다른 색 → 교체
       return;
     }
-    wrapSelection(field, "span", { "--hl": val }, "hl"); // 새로 적용
+    highlightSelection(field, val); // 새로 적용 (블록 구조 보존)
   }
 
   // 표 편집 헬퍼 — 셀로 커서 이동(내용 선택) / 마지막 행 뒤에 빈 행 추가
@@ -3771,12 +3862,59 @@
     return `<div class="note-img-grid">${imgs.map(src => `<img class="note-img" src="${src}" alt="">`).join("")}</div>`;
   }
 
+  // 카드의 첨부(문서·PDF) 중 실제 파일이 남아있는 것만
+  function cardAttachments(card) {
+    return (Array.isArray(card?.attachments) ? card.attachments : []).filter(a => a && Store.getMedia(a.id));
+  }
+  // 첨부를 클릭 가능한 칩으로 — PDF는 새 탭 미리보기, 그 외는 내려받기(클릭 처리는 전역 위임)
+  function noteFilesHTML(card) {
+    const files = cardAttachments(card);
+    if (!files.length) return "";
+    const chips = files.map(a =>
+      `<button type="button" class="note-file" data-mid="${a.id}" data-name="${escapeHTML(a.name || "file")}" data-ftype="${escapeHTML(a.type || "")}"><span class="nf-ic">${fileIcon(a.type, a.name)}</span><span class="nf-name">${escapeHTML(a.name || "file")}</span></button>`
+    ).join("");
+    return `<div class="note-files">${chips}</div>`;
+  }
+  function dataURLtoBlob(dataURL) {
+    const [head, b64] = String(dataURL).split(",");
+    const mime = (head.match(/data:([^;]+)/) || [, ""])[1] || "application/octet-stream";
+    const bin = atob(b64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return new Blob([arr], { type: mime });
+  }
+  function openAttachment(mid, name, type) {
+    const data = Store.getMedia(mid);
+    if (!data) { toast(t("toast.fileFail")); return; }
+    try {
+      const url = URL.createObjectURL(dataURLtoBlob(data));
+      const isPdf = /pdf/i.test(type || "") || /\.pdf$/i.test(name || "");
+      if (isPdf) {
+        window.open(url, "_blank", "noopener");
+      } else {
+        const a = document.createElement("a");
+        a.href = url; a.download = name || "file";
+        document.body.appendChild(a); a.click(); a.remove();
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch { toast(t("toast.fileFail")); }
+  }
+  // 첨부 칩 클릭(학습·카드뷰어·개요 어디서든) — 전역 위임으로 한 번만 등록
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest(".note-file");
+    if (!btn) return;
+    e.preventDefault();
+    openAttachment(btn.dataset.mid, btn.dataset.name, btn.dataset.ftype);
+  });
+
   function notesBlockHTML(card) {
     const imgHtml = noteImagesHTML(card);
+    const fileHtml = noteFilesHTML(card);
     const hasText = card.notes && card.notes.trim();
-    if (!hasText && !imgHtml) return "";
+    if (!hasText && !imgHtml && !fileHtml) return "";
     let html = hasText ? `<div class="note-text">${sanitizeRichHTML(card.notes)}</div>` : "";
     html += imgHtml;
+    html += fileHtml;
     return `<div class="ov-notes">${html}</div>`;
   }
 
@@ -4195,10 +4333,12 @@
   function showNotes(card, revealed) {
     const el = $("#acNotes");
     const imgHtml = noteImagesHTML(card);
+    const fileHtml = noteFilesHTML(card);
     const hasText = card.notes && card.notes.trim();
-    if (revealed && (hasText || imgHtml)) {
+    if (revealed && (hasText || imgHtml || fileHtml)) {
       let html = hasText ? `<div class="note-text">${sanitizeRichHTML(card.notes)}</div>` : "";
       html += imgHtml;
+      html += fileHtml;
       el.innerHTML = html;
       renderMathIn(el);
       el.classList.remove("hidden");
@@ -4273,11 +4413,13 @@
     renderFace($("#cardViewBack"), card, true);   // 뒷면(정답)
 
     const imgHtml = noteImagesHTML(card);
+    const fileHtml = noteFilesHTML(card);
     const hasText = card.notes && card.notes.trim();
     const nEl = $("#cardViewNotes");
-    if (hasText || imgHtml) {
+    if (hasText || imgHtml || fileHtml) {
       let html = hasText ? `<div class="note-text">${sanitizeRichHTML(card.notes)}</div>` : "";
       html += imgHtml;
+      html += fileHtml;
       nEl.innerHTML = html;
       renderMathIn(nEl);
       nEl.classList.remove("hidden");

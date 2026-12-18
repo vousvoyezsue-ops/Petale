@@ -483,7 +483,7 @@ const Store = (() => {
     save({ touch: false });
   }
   // 카드가 참조하는 모든 미디어 id
-  const cardMediaIds = c => [c.imageId, c.frontImageId, c.backImageId, c.noteImageId, ...(Array.isArray(c.noteImageIds) ? c.noteImageIds : [])];
+  const cardMediaIds = c => [c.imageId, c.frontImageId, c.backImageId, c.noteImageId, ...(Array.isArray(c.noteImageIds) ? c.noteImageIds : []), ...(Array.isArray(c.attachments) ? c.attachments.map(a => a && a.id) : [])];
   function referencedMedia() {
     return [...new Set(state.cards.flatMap(cardMediaIds).filter(Boolean))];
   }
@@ -706,7 +706,7 @@ const Store = (() => {
     if (newType === "cloze") {
       const { front, indices = [1] } = payload;
       const content = {};
-      ["notes", "noteImageId", "noteImageIds", "section", "cardScale", "imageScale"].forEach(k => { if (k in payload) content[k] = payload[k]; });
+      ["notes", "noteImageId", "noteImageIds", "attachments", "section", "cardScale", "imageScale"].forEach(k => { if (k in payload) content[k] = payload[k]; });
       const noteId = base.clozeNoteId || uid();
       const sorted = [...new Set(indices)].sort((a, b) => a - b);
       Object.assign(base, { type: "cloze", front, back: "", clozeIndex: sorted[0], clozeNoteId: noteId, mtime: now, ...content });
@@ -719,7 +719,7 @@ const Store = (() => {
       const sibs = noteSiblings(base).filter(c => c.id !== base.id);
       if (sibs.length) { const kill = new Set(sibs.map(c => c.id)); tomb([...kill]); state.cards = state.cards.filter(c => !kill.has(c.id)); }
       Object.assign(base, { type: "basic", front, back: back || "", mtime: now });
-      ["notes", "noteImageId", "noteImageIds", "backImageId", "frontImageId", "section", "cardScale", "imageScale"].forEach(k => { if (k in payload) base[k] = payload[k]; });
+      ["notes", "noteImageId", "noteImageIds", "attachments", "backImageId", "frontImageId", "section", "cardScale", "imageScale"].forEach(k => { if (k in payload) base[k] = payload[k]; });
       delete base.clozeIndex; delete base.clozeNoteId;
     }
     gcMedia();

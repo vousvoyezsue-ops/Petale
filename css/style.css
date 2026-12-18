@@ -1466,6 +1466,35 @@ body[data-view="study"] #app { padding-bottom: clamp(16px, 3vw, 28px); }
   align-items: center; /* 키 다른 사진끼리 세로 중앙 정렬 — 짧은 사진이 가운데 오게 */
 }
 .note-img-grid .note-img { margin: 0 !important; max-height: 42vh; object-fit: contain; }
+
+/* 문서·PDF 첨부 — 에디터 미리보기 칩 */
+.note-file-list { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
+.note-file-list.hidden { display: none; }
+.note-file-chip {
+  display: inline-flex; align-items: center; gap: 7px;
+  max-width: 100%; padding: 6px 8px 6px 10px;
+  border: 1px solid var(--edge); border-radius: 10px;
+  background: var(--paper-soft); font-size: 13px; color: var(--ink-2);
+}
+.note-file-chip .nf-ic { font-size: 15px; line-height: 1; }
+.note-file-chip .nf-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.note-file-remove {
+  border: none; background: transparent; cursor: pointer;
+  color: var(--ink-3); font-size: 13px; line-height: 1; padding: 2px 4px; border-radius: 6px;
+}
+.note-file-remove:hover { background: var(--edge); color: var(--ink-1); }
+/* 학습·뷰어·개요 — 클릭 가능한 첨부 칩 */
+.note-files { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.note-file {
+  display: inline-flex; align-items: center; gap: 7px;
+  max-width: 100%; padding: 7px 12px;
+  border: 1px solid var(--edge); border-radius: 999px;
+  background: var(--paper-soft); color: var(--ink-1);
+  font: inherit; font-size: 13px; cursor: pointer; transition: background .15s, border-color .15s;
+}
+.note-file:hover { background: var(--paper); border-color: var(--sage-500); }
+.note-file .nf-ic { font-size: 15px; line-height: 1; }
+.note-file .nf-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; }
 .ac-divider {
   height: 1px;
   margin: 22px auto 20px;
