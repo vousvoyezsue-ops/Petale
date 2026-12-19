@@ -2270,6 +2270,22 @@
     renderReviewSection();
   }
 
+  // 밀린(지난 미완료) 복습 플래너 항목을 전부 완료 처리해 '밀린 복습' 묶음을 없앤다. 플랜·향후 복습은 유지.
+  function clearAllOverdueReviews() {
+    const todayStart = rvDayStart(Date.now());
+    const today = rvKey(Date.now());
+    let n = 0;
+    for (const p of activeReviewPlans()) {
+      const over = reviewTasksOf(p).filter(x => !x.done && x.ts < todayStart);
+      if (!over.length) continue;
+      const done = new Set(p.done || []);
+      const doneAt = { ...(p.doneAt || {}) };
+      over.forEach(tk => { if (!done.has(tk.off)) { done.add(tk.off); doneAt[tk.off] = today; n++; } });
+      Store.updateReviewPlan(p.id, { done: [...done], doneAt });
+    }
+    return n;
+  }
+
   const rvDeckName = (id) => escapeHTML(Store.getDeck(id)?.name || "—");
   function reviewDayLabel(ts) {
     const diff = Math.round((ts - rvDayStart(Date.now())) / RV_DAY);
@@ -2335,7 +2351,9 @@
     // 밀린 복습(지난 미완료) — 어느 주를 보든 항상 노출
     const overdue = tasks.filter(x => !x.done && x.ts < todayStart).sort((a, b) => a.ts - b.ts || a.off - b.off);
     if (overdue.length) {
-      html += `<div class="rv-group overdue"><div class="rv-group-head">${t("review.overdue")} · ${overdue.length}</div>${overdue.map(tk => rvTaskRow(tk, true)).join("")}</div>`;
+      html += `<div class="rv-group overdue"><div class="rv-group-head">${t("review.overdue")} · ${overdue.length}`
+        + `<button type="button" class="rv-clear-over" id="rvClearOver">${t("review.clearOverdue")}</button></div>`
+        + `${overdue.map(tk => rvTaskRow(tk, true)).join("")}</div>`;
     }
 
     // 선택한 날의 복습
@@ -2418,6 +2436,13 @@
       host.querySelectorAll(".rv-check").forEach(b => b.addEventListener("click", () => toggleReviewDone(b.dataset.plan, Number(b.dataset.off))));
       host.querySelectorAll("[data-rv-study]").forEach(el => el.addEventListener("click", () => startSession(el.dataset.rvStudy)));
       host.querySelectorAll("[data-rv-edit]").forEach(el => el.addEventListener("click", () => openReviewModal(el.dataset.rvEdit)));
+      $("#rvClearOver")?.addEventListener("click", () => {
+        confirmDialog(t("confirm.clearOverdue"), t("confirm.clearOverdueText"), () => {
+          const n = clearAllOverdueReviews();
+          renderReviewSection();
+          toast(t("toast.overdueCleared", { n }));
+        }, t("review.clearOverdue"));
+      });
       host.querySelectorAll("[data-day]").forEach(c => c.addEventListener("click", () => { reviewSelDay = c.dataset.day; renderReviewSection(); }));
       $("#rvPrevMonth")?.addEventListener("click", () => { reviewMonthTs = reviewMonthShift(-1); renderReviewSection(); });
       $("#rvNextMonth")?.addEventListener("click", () => { reviewMonthTs = reviewMonthShift(1); renderReviewSection(); });
