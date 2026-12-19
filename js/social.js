@@ -622,6 +622,25 @@ const Social = (() => {
     return { profile, incoming, friends, stats };
   }
 
+  // 한 친구의 최근 일별 기록(통계 비교용) — { byDay: {day: reviews}, streak }
+  async function fetchFriendStats(friendId) {
+    if (!profile) return null;
+    const { data: rows, error } = await sb()
+      .from("petale_daily_stats")
+      .select("day, reviews, streak")
+      .eq("user_id", friendId)
+      .order("day", { ascending: false })
+      .limit(60);
+    if (error) throw error;
+    const byDay = {};
+    let streak = 0, first = true;
+    for (const r of rows || []) {
+      byDay[r.day] = r.reviews;
+      if (first) { streak = r.streak || 0; first = false; } // 가장 최근 행의 streak
+    }
+    return { byDay, streak };
+  }
+
   /* ── 공개 덱 공유/검색 ── */
   const SHARED_MEDIA_BUCKET = "petale-shared-media";
 
@@ -1126,7 +1145,7 @@ const Social = (() => {
 
   return {
     init, signUp, signIn, signInWithGoogle, signOut, consumeAuthError,
-    sendRequest, respondRequest, removeFriend, fetchOverview,
+    sendRequest, respondRequest, removeFriend, fetchOverview, fetchFriendStats,
     pushStats, pushStatsQuiet,
     syncOnLogin, schedulePush, pushCollection, syncMedia, flushPush, syncOnVisible, setOnRemoteUpdate,
     startLiveSync, stopLiveSync, syncNow,
