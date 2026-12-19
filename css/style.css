@@ -2191,6 +2191,31 @@ body[data-view="study"] #app { padding-bottom: clamp(16px, 3vw, 28px); }
 .friend-deck-row .fr-name { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .friend-deck-row .get { flex-shrink: 0; }
 
+/* 친구 통계 비교 카드 */
+.friend-compare { padding: 4px 8px 2px; }
+.friend-compare:empty { display: none; }
+.friend-compare-card { border: 1px solid var(--edge); border-radius: var(--r-sm); background: var(--paper-soft); padding: 12px 14px; }
+.cmp-headrow { margin-bottom: 8px; }
+.cmp-title { font-size: 12.5px; font-weight: 700; color: var(--ink-2); }
+.cmp-row { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 10px; padding: 5px 0; }
+.cmp-row.cmp-head { padding-bottom: 2px; }
+.cmp-label { font-size: 12.5px; color: var(--ink-3); }
+.cmp-val { min-width: 48px; text-align: right; font-variant-numeric: tabular-nums; font-size: 14px; color: var(--ink-2); }
+.cmp-me-h, .cmp-fr-h { font-size: 11.5px; font-weight: 680; color: var(--ink-3); }
+.cmp-me-h { color: var(--sage-600, var(--olive-600)); }
+.cmp-fr-h { color: var(--blush-400, var(--rose-600)); }
+.cmp-val.win { font-weight: 750; }
+.cmp-me.win { color: var(--sage-600, var(--olive-600)); }
+.cmp-fr.win { color: var(--blush-400, var(--rose-600)); }
+.cmp-charts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+.cmp-cap { font-size: 11px; color: var(--ink-3); margin-bottom: 5px; text-align: center; }
+.cmp-bars { display: flex; align-items: flex-end; justify-content: space-between; gap: 3px; height: 48px; }
+.cmp-barcol { display: flex; flex-direction: column; align-items: center; gap: 3px; flex: 1; }
+.cmp-bar { width: 100%; max-width: 12px; border-radius: 3px 3px 0 0; display: block; }
+.cmp-bar.me { background: var(--sage-500, var(--olive-600)); }
+.cmp-bar.fr { background: var(--blush-300, var(--rose-400, #e0a9bd)); }
+.cmp-wd { font-size: 9px; color: var(--ink-3); }
+
 /* 친구 패널 — 공개 덱 + 조용한 삭제 버튼 */
 .friend-panel { display: flex; flex-direction: column; padding-top: 2px; }
 .friend-remove {
