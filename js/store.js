@@ -916,6 +916,37 @@ const Store = (() => {
     return n;
   }
 
+  // 밀린(지난 날짜) 복습 카드 = 신규/학습중(간격<1일) 아니고, due가 '오늘 0시' 이전인 카드
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const isOverdueCard = (c, startOfToday) =>
+    !c.suspended && !SRS.isNew(c) && c.interval >= 1 && c.due < startOfToday;
+  function overdueCount(deckId = null, now = Date.now()) {
+    const t0 = new Date(now); t0.setHours(0, 0, 0, 0);
+    const start = t0.getTime();
+    let n = 0;
+    for (const c of state.cards) {
+      if (deckId && c.deckId !== deckId) continue;
+      if (isOverdueCard(c, start)) n++;
+    }
+    return n;
+  }
+  // 밀린 복습 초기화: '오늘 본 걸로' 간주해 각 카드를 제 간격만큼 미래로 재예약.
+  // 기억 진도(ef·interval·reps·lapses)는 그대로 — 밀린 복습만 0으로.
+  function rescheduleOverdue(deckId = null, now = Date.now()) {
+    const t0 = new Date(now); t0.setHours(0, 0, 0, 0);
+    const start = t0.getTime();
+    let n = 0;
+    for (const c of state.cards) {
+      if (deckId && c.deckId !== deckId) continue;
+      if (!isOverdueCard(c, start)) continue;
+      c.due = start + c.interval * DAY_MS; // 오늘 기준 제 간격만큼 뒤로
+      c.mtime = now;
+      n++;
+    }
+    if (n) save();
+    return n;
+  }
+
   // 덱을 이미지까지 담은 파일용 번들로 내보낸다 (친구에게 파일로 전달 → 가져오기)
   function exportDeckBundle(deckId) {
     const deck = getDeck(deckId);
@@ -1151,7 +1182,7 @@ const Store = (() => {
     sectionsOf, setSection,
     addDoc, addPdfDoc, updateDoc, deleteDoc, getDoc, importSharedDocs,
     applyReview, undoReview, newIntroducedToday, finishRound,
-    resetDeckSchedule, exportDeckBundle, importDeckBundle,
+    resetDeckSchedule, overdueCount, rescheduleOverdue, exportDeckBundle, importDeckBundle,
     deckCounts, streak, forecast, retention, exportDeckCSV,
     exportJSON, importJSON,
     get state() { return state; },

@@ -5477,6 +5477,16 @@
     btn.disabled = false; btn.textContent = orig;
     toast(t("set.resyncDone", { n: ok }));
   });
+  // 밀린 복습 초기화(모든 덱) — 밀린 카드를 '오늘 본 걸로' 재예약해 밀린 복습을 0으로
+  $("#btnResetOverdue").addEventListener("click", () => {
+    const n = Store.overdueCount();
+    if (!n) { toast(t("toast.overdueNone")); return; }
+    confirmDialog(t("confirm.resetOverdue"), t("confirm.resetOverdueText", { n }), () => {
+      const cnt = Store.rescheduleOverdue();
+      refreshCurrentView();
+      toast(t("toast.overdueDone", { n: cnt }));
+    }, t("set.overdueBtn"));
+  });
   $("#importFile").addEventListener("change", async (e) => {
     const file = e.target.files[0];
     if (!file) return;
