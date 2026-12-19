@@ -5819,6 +5819,7 @@
             <svg class="friend-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
           </button>
           <div class="friend-panel hidden">
+            <div class="friend-compare"></div>
             <div class="friend-decks"></div>
             <button type="button" class="friend-remove">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
@@ -5838,6 +5839,8 @@
         item.classList.add("open");
         panel.classList.remove("hidden");
         if (!box.dataset.loaded) loadFriendDecks(item.dataset.id, box);
+        const cmp = item.querySelector(".friend-compare");
+        if (cmp && !cmp.dataset.loaded) loadFriendCompare(item.dataset.id, item.dataset.name, cmp);
       });
       item.querySelector(".friend-remove").addEventListener("click", () => {
         const name = item.dataset.name;
@@ -5856,6 +5859,61 @@
   }
 
   // 친구가 공개한 덱을 불러와 "가져오기" 할 수 있게 보여준다
+  // 친구와 통계 비교 — 최근 7일 복습 수(내 로컬 vs 친구 클라우드) + 오늘·이번 주·연속일
+  async function loadFriendCompare(friendId, friendName, box) {
+    box.dataset.loaded = "1";
+    box.innerHTML = `<p class="friend-decks-msg">…</p>`;
+    let fs;
+    try {
+      fs = await Promise.race([
+        Social.fetchFriendStats(friendId),
+        new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 8000)),
+      ]);
+    } catch {
+      box.dataset.loaded = ""; // 다음에 다시 시도
+      box.innerHTML = `<p class="friend-decks-msg">${t("fr.offline")}</p>`;
+      return;
+    }
+    const byDay = (fs && fs.byDay) || {};
+    const DAY = 86400000, now = Date.now();
+    const days = [];
+    for (let i = 6; i >= 0; i--) days.push(Store.todayKey(now - i * DAY));
+    const mine = days.map(k => Store.state.reviews[k] || 0);
+    const theirs = days.map(k => byDay[k] || 0);
+    const sum = a => a.reduce((x, y) => x + y, 0);
+    const myWeek = sum(mine), frWeek = sum(theirs);
+    const myToday = mine[6], frToday = theirs[6];
+    const myStreak = Store.streak(), frStreak = (fs && fs.streak) || 0;
+    const max = Math.max(1, ...mine, ...theirs);
+    const wds = (I18N.lang === "ko" ? ["일", "월", "화", "수", "목", "금", "토"] : ["S", "M", "T", "W", "T", "F", "S"]);
+    const wlabel = k => wds[new Date(k + "T00:00:00").getDay()];
+    const bars = (arr, cls) => `<div class="cmp-bars">${arr.map((v, i) =>
+      `<span class="cmp-barcol"><span class="cmp-bar ${cls}" style="height:${Math.round(4 + (v / max) * 36)}px" title="${days[i]}: ${v}"></span><span class="cmp-wd">${wlabel(days[i])}</span></span>`
+    ).join("")}</div>`;
+    const row = (label, a, b, unit = "") => `
+      <div class="cmp-row">
+        <span class="cmp-label">${label}</span>
+        <span class="cmp-val cmp-me ${a >= b ? "win" : ""}">${a}${unit}</span>
+        <span class="cmp-val cmp-fr ${b > a ? "win" : ""}">${b}${unit}</span>
+      </div>`;
+    box.innerHTML = `
+      <div class="friend-compare-card">
+        <div class="cmp-headrow"><span class="cmp-title">${t("fr.cmpTitle")}</span></div>
+        <div class="cmp-row cmp-head">
+          <span class="cmp-label"></span>
+          <span class="cmp-val cmp-me-h">${t("fr.cmpMe")}</span>
+          <span class="cmp-val cmp-fr-h">${escapeHTML(friendName || "?")}</span>
+        </div>
+        ${row(t("fr.cmpToday"), myToday, frToday)}
+        ${row(t("fr.cmpWeek"), myWeek, frWeek)}
+        ${row(t("fr.cmpStreak"), myStreak, frStreak, t("fr.cmpDayUnit"))}
+        <div class="cmp-charts">
+          <div class="cmp-chart"><div class="cmp-cap">${t("fr.cmpMe")}</div>${bars(mine, "me")}</div>
+          <div class="cmp-chart"><div class="cmp-cap">${escapeHTML(friendName || "?")}</div>${bars(theirs, "fr")}</div>
+        </div>
+      </div>`;
+  }
+
   async function loadFriendDecks(friendId, box) {
     box.innerHTML = `<p class="friend-decks-msg">…</p>`;
     let decks;
