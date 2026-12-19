@@ -5478,14 +5478,25 @@
     toast(t("set.resyncDone", { n: ok }));
   });
   // 밀린 복습 초기화(모든 덱) — 밀린 카드를 '오늘 본 걸로' 재예약해 밀린 복습을 0으로
-  $("#btnResetOverdue").addEventListener("click", () => {
-    const n = Store.overdueCount();
-    if (!n) { toast(t("toast.overdueNone")); return; }
-    confirmDialog(t("confirm.resetOverdue"), t("confirm.resetOverdueText", { n }), () => {
-      const cnt = Store.rescheduleOverdue();
-      refreshCurrentView();
-      toast(t("toast.overdueDone", { n: cnt }));
-    }, t("set.overdueBtn"));
+  // 복습 중단/재개(모든 덱) — 멈추면 앞으로 복습에 안 뜨고, 재개하면 멈춘 지점부터 다시
+  function syncPauseBtn() {
+    const paused = Store.reviewsPaused();
+    const btn = $("#btnPauseReviews");
+    btn.textContent = t(paused ? "set.resumeBtn" : "set.pauseBtn");
+    btn.classList.toggle("on", paused);
+  }
+  $("#btnPauseReviews").addEventListener("click", () => {
+    if (Store.reviewsPaused()) {
+      const cnt = Store.resumeAllReviews();
+      syncPauseBtn(); refreshCurrentView();
+      toast(t("toast.resumeDone", { n: cnt }));
+      return;
+    }
+    confirmDialog(t("confirm.pause"), t("confirm.pauseText"), () => {
+      const cnt = Store.pauseAllReviews();
+      syncPauseBtn(); refreshCurrentView();
+      toast(t("toast.pauseDone", { n: cnt }));
+    }, t("set.pauseBtn"));
   });
   $("#importFile").addEventListener("change", async (e) => {
     const file = e.target.files[0];
@@ -5537,6 +5548,7 @@
       row.querySelector(".step-value").value = s.value;
       row.querySelector(".step-unit").value = s.unit;
     });
+    syncPauseBtn();
   }
 
   $("#btnSettings").addEventListener("click", () => { applySettingsToUI(); settingsModal.showModal(); });

@@ -916,34 +916,26 @@ const Store = (() => {
     return n;
   }
 
-  // 밀린(지난 날짜) 복습 카드 = 신규/학습중(간격<1일) 아니고, due가 '오늘 0시' 이전인 카드
-  const DAY_MS = 24 * 60 * 60 * 1000;
-  const isOverdueCard = (c, startOfToday) =>
-    !c.suspended && !SRS.isNew(c) && c.interval >= 1 && c.due < startOfToday;
-  function overdueCount(deckId = null, now = Date.now()) {
-    const t0 = new Date(now); t0.setHours(0, 0, 0, 0);
-    const start = t0.getTime();
-    let n = 0;
+  // 복습 중단(모든 덱): 앞으로의 복습을 전부 멈춘다 = 모든 카드를 suspended 처리.
+  // 이 기능으로 멈춘 카드만 pausedAll로 표시해, 재개 때 '사용자가 직접 중단한 카드'는 건드리지 않는다.
+  function reviewsPaused() { return !!state.settings.reviewsPaused; }
+  function pauseAllReviews() {
+    const now = Date.now(); let n = 0;
     for (const c of state.cards) {
-      if (deckId && c.deckId !== deckId) continue;
-      if (isOverdueCard(c, start)) n++;
+      if (c.suspended) continue;            // 이미 중단된(수동 포함) 카드는 그대로 둔다
+      c.suspended = true; c.pausedAll = true; c.mtime = now; n++;
     }
+    state.settings.reviewsPaused = true;
+    save();
     return n;
   }
-  // 밀린 복습 초기화: '오늘 본 걸로' 간주해 각 카드를 제 간격만큼 미래로 재예약.
-  // 기억 진도(ef·interval·reps·lapses)는 그대로 — 밀린 복습만 0으로.
-  function rescheduleOverdue(deckId = null, now = Date.now()) {
-    const t0 = new Date(now); t0.setHours(0, 0, 0, 0);
-    const start = t0.getTime();
-    let n = 0;
+  function resumeAllReviews() {
+    const now = Date.now(); let n = 0;
     for (const c of state.cards) {
-      if (deckId && c.deckId !== deckId) continue;
-      if (!isOverdueCard(c, start)) continue;
-      c.due = start + c.interval * DAY_MS; // 오늘 기준 제 간격만큼 뒤로
-      c.mtime = now;
-      n++;
+      if (c.pausedAll) { c.suspended = false; delete c.pausedAll; c.mtime = now; n++; }
     }
-    if (n) save();
+    state.settings.reviewsPaused = false;
+    save();
     return n;
   }
 
@@ -1182,7 +1174,7 @@ const Store = (() => {
     sectionsOf, setSection,
     addDoc, addPdfDoc, updateDoc, deleteDoc, getDoc, importSharedDocs,
     applyReview, undoReview, newIntroducedToday, finishRound,
-    resetDeckSchedule, overdueCount, rescheduleOverdue, exportDeckBundle, importDeckBundle,
+    resetDeckSchedule, reviewsPaused, pauseAllReviews, resumeAllReviews, exportDeckBundle, importDeckBundle,
     deckCounts, streak, forecast, retention, exportDeckCSV,
     exportJSON, importJSON,
     get state() { return state; },
