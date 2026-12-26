@@ -197,8 +197,6 @@
       </div>
     </div>
 
-    <div class="review-section" id="reviewSection"></div>
-
     <div class="folder-bar-row">
       <div class="folder-bar" id="folderBar"></div>
       <button class="btn ghost sm select-toggle" id="btnSelectMode" data-i18n="home.select">선택</button>
@@ -311,10 +309,6 @@
         <span data-i18n="deck.studyLeeches"></span>
       </button>
       <button class="btn secondary large" id="btnAddCard" data-i18n="deck.addCard"></button>
-      <button class="btn ghost large" id="btnAddReviewDeck">
-        <svg width="16" height="16"><use href="#i-timer"/></svg>
-        <span data-i18n="deck.addReview"></span>
-      </button>
       <button class="btn ghost large" id="btnImportCards">
         <svg width="16" height="16"><use href="#i-download"/></svg>
         <span data-i18n="deck.import"></span>
@@ -493,10 +487,6 @@
       <button class="rate-btn easy" data-rate="3">
         <span class="rate-key">4</span><b data-i18n="rate.easy"></b><small id="ivEasy"></small>
       </button>
-    </div>
-
-    <div class="srs-next-row hidden" id="srsNextRow">
-      <button class="btn primary large" id="btnSrsNext" data-i18n="study.next"></button>
     </div>
     <p class="key-hint" id="keyHint"></p>
 
@@ -879,37 +869,6 @@
   </form>
 </dialog>
 
-<!-- ═══════════ 모달: 복습 플래너 (망각곡선) ═══════════ -->
-<dialog class="modal" id="reviewModal">
-  <form method="dialog" class="modal-body" id="reviewForm">
-    <h3 id="reviewModalTitle"></h3>
-    <label class="field">
-      <span data-i18n="review.deck"></span>
-      <select id="reviewDeckSel" required></select>
-    </label>
-    <label class="field">
-      <span data-i18n="review.start"></span>
-      <input type="date" id="reviewStartInput" required>
-    </label>
-    <label class="field">
-      <span data-i18n="review.intervals"></span>
-      <input type="text" id="reviewIntervalsInput" inputmode="numeric" placeholder="1, 3, 7, 14, 30">
-      <p class="field-hint" data-i18n="review.intervalsHint"></p>
-    </label>
-    <label class="field">
-      <span data-i18n="review.end"></span>
-      <input type="date" id="reviewEndInput">
-      <p class="field-hint" data-i18n="review.endHint"></p>
-    </label>
-    <div class="review-preview" id="reviewPreview"></div>
-    <div class="modal-actions">
-      <button type="button" class="btn ghost danger hidden" id="reviewDelete" data-i18n="review.delete"></button>
-      <button type="button" class="btn ghost" data-close data-i18n="common.cancel"></button>
-      <button type="submit" class="btn primary" id="reviewModalSubmit"></button>
-    </div>
-  </form>
-</dialog>
-
 <!-- ═══════════ 모달: 플랜 상세 (전체 현황 + 오늘 할 덱) ═══════════ -->
 <dialog class="modal" id="planDetailModal">
   <div class="modal-body">
@@ -1249,14 +1208,6 @@
         <span data-i18n="set.cloudSync"></span>
       </label>
       <p class="set-hint" data-i18n="set.cloudSyncHint"></p>
-    </div>
-
-    <div class="set-group">
-      <label class="check-row">
-        <input type="checkbox" id="srsOffToggle">
-        <span data-i18n="set.srsOff"></span>
-      </label>
-      <p class="set-hint" data-i18n="set.srsOffHint"></p>
     </div>
 
     <div class="set-group">
