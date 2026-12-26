@@ -959,7 +959,22 @@ const Store = (() => {
 
   // 덱 번들 가져오기: 미디어 id를 새로 매핑해 카드 이미지가 깨지지 않게 복원한다
   // targetDeckId 를 주면 그 덱에 카드를 추가(병합)하고, 없으면 번들 이름으로 새 덱을 만든다.
+  // 여러 덱을 한 파일로 — 각 덱을 단일 번들로 담는다. (가져오기는 각각 새 덱으로 복원)
+  function exportDecksBundle(ids) {
+    const decks = (ids || []).map(id => exportDeckBundle(id)).filter(Boolean);
+    return { petale: "decks", v: 1, decks };
+  }
+
   function importDeckBundle(bundle, targetDeckId = null) {
+    // 여러 덱 묶음: 각 덱을 새 덱으로 복원(열려 있는 덱으로 합치지 않음)
+    if (bundle && bundle.petale === "decks" && Array.isArray(bundle.decks)) {
+      let count = 0, deckCount = 0;
+      for (const b of bundle.decks) {
+        try { const r = importDeckBundle(b, null); count += r.count; deckCount++; } catch { /* 개별 실패는 건너뜀 */ }
+      }
+      save();
+      return { multi: true, count, deckCount };
+    }
     if (!bundle || bundle.petale !== "deck" || !Array.isArray(bundle.cards)) throw new Error("bad_file");
     const idMap = {};
     for (const [oldId, dataURL] of Object.entries(bundle.media || {})) {
@@ -1174,7 +1189,7 @@ const Store = (() => {
     sectionsOf, setSection,
     addDoc, addPdfDoc, updateDoc, deleteDoc, getDoc, importSharedDocs,
     applyReview, undoReview, newIntroducedToday, finishRound,
-    resetDeckSchedule, reviewsPaused, pauseAllReviews, resumeAllReviews, exportDeckBundle, importDeckBundle,
+    resetDeckSchedule, reviewsPaused, pauseAllReviews, resumeAllReviews, exportDeckBundle, exportDecksBundle, importDeckBundle,
     deckCounts, streak, forecast, retention, exportDeckCSV,
     exportJSON, importJSON,
     get state() { return state; },
