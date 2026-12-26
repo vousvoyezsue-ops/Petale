@@ -38,6 +38,8 @@
   let editingCardId = null;
   let editingOccCardId = null;
   let editingDeck = false;
+  // 복습(SRS) 기능 꺼짐 — 켜면 일정 없이 전체 카드를 플래시로 보고, 복습 관련 UI를 숨긴다
+  const srsOff = () => !!(Store.settings && Store.settings.srsOff);
   let selectMode = false;        // 홈 화면 덱 다중 선택 모드
   let selectedDecks = new Set(); // 선택된 덱 id
   let cardSelectMode = false;    // 덱 상세 카드 다중 선택 모드
@@ -1614,10 +1616,12 @@
     // 커버 타일 라벨: 이름 앞 숫자(1, 13…)가 있으면 그 번호, 없으면 첫 글자
     const nm = deck.name.match(/^\s*(\d+)/);
     const coverLabel = nm ? nm[1] : (deck.name.trim()[0] || "·");
-    const primary = countPill(c.due, c.neu, c.total);
-    const secondary = (c.due && c.neu)
-      ? `${t("pill.new", { n: c.neu })} · ${t("pill.total", { n: c.total })}`
-      : t("pill.total", { n: c.total });
+    // 복습 꺼짐: due/new 배지 숨기고 전체 장수만 표시
+    const primary = srsOff() ? "" : countPill(c.due, c.neu, c.total);
+    const secondary = srsOff() ? t("pill.total", { n: c.total })
+      : (c.due && c.neu)
+        ? `${t("pill.new", { n: c.neu })} · ${t("pill.total", { n: c.total })}`
+        : t("pill.total", { n: c.total });
     return `
       <article class="deck-card ${selectMode ? "select-mode" : ""} ${picked ? "picked" : ""}" data-deck="${deck.id}" tabindex="0" role="button" style="--i:${i}; --accent:${cv}">
         ${selectMode ? `
@@ -1953,6 +1957,7 @@
   function renderPlanSection() {
     const host = $("#planSection");
     if (!host) return;
+    if (srsOff()) { host.innerHTML = ""; return; } // 복습 꺼짐 — 공부 플랜 숨김
     const plans = Store.state.plans || [];
     const addBtn = `<button class="btn ghost sm plan-add" id="btnAddPlan">+ <span>${t("plan.add")}</span></button>`;
     if (!plans.length) {
@@ -2403,6 +2408,7 @@
 
   function renderReviewSection() {
     const host = $("#reviewSection"); if (!host) return;
+    if (srsOff()) { host.innerHTML = ""; return; } // 복습 꺼짐 — 복습 플래너 숨김
     const open = reviewOpen();
     const plans = activeReviewPlans();
     const tasks = allReviewTasks();
@@ -2575,7 +2581,7 @@
     // "모두 학습"은 지금 할 수 있는(예정 복습+남은 새) 게 있을 때만
     const all = aggCounts(Store.state.decks);
     const waiting = all.due + all.neu;
-    $("#btnStudyAll").classList.toggle("hidden", !waiting || selectMode);
+    $("#btnStudyAll").classList.toggle("hidden", !waiting || selectMode || srsOff());
     $("#btnNewDeck").classList.toggle("hidden", selectMode);
 
     // 선택 모드 토글: 개요에서는 숨김(덱 아닌 폴더 카드뿐), 그 외 덱이 있을 때만
@@ -2655,20 +2661,27 @@
     $("#deckDesc").textContent = deck.desc || "";
 
     const c = Store.deckCounts(deck.id);
-    $("#deckStatRow").innerHTML = `
+    // 복습 꺼짐: due/새 카드 통계 숨기고 전체만
+    $("#deckStatRow").innerHTML = srsOff()
+      ? `<div class="mini-stat tone-ink"><b>${c.total}</b><span>${t("deck.total")}</span></div>`
+      : `
       <div class="mini-stat tone-pink"><b>${c.due}</b><span>${t("deck.due")}</span></div>
       <div class="mini-stat tone-green"><b>${c.neu}</b><span>${t("deck.new")}</span></div>
       <div class="mini-stat tone-ink"><b>${c.total}</b><span>${t("deck.total")}</span></div>`;
 
-    // 아직 안 본 새 카드가 있을 때만 '새 카드만' 버튼 노출
+    // 아직 안 본 새 카드가 있을 때만 '새 카드만' 버튼 노출 (복습 꺼짐이면 숨김)
     const newCount = Store.cardsOf(deck.id).filter(c => SRS.isNew(c) && !c.suspended).length;
-    $("#btnStudyNew").classList.toggle("hidden", !newCount);
+    $("#btnStudyNew").classList.toggle("hidden", srsOff() || !newCount);
     // 별표한 카드가 있을 때만 '별표 학습' 버튼 노출
     const starredCount = Store.cardsOf(deck.id).filter(c => c.starred && !c.suspended).length;
-    $("#btnStudyStarred").classList.toggle("hidden", !starredCount);
-    // '다시'를 자주 누른(≥5회) 카드가 있을 때만 '자주 틀림' 버튼 노출
+    $("#btnStudyStarred").classList.toggle("hidden", srsOff() || !starredCount);
+    // '다시'를 자주 누른(≥5회) 카드가 있을 때만 '자주 틀림' 버튼 노출 (복습 꺼짐이면 숨김)
     const leechCount = Store.cardsOf(deck.id).filter(isLeech).length;
-    $("#btnStudyLeeches").classList.toggle("hidden", !leechCount);
+    $("#btnStudyLeeches").classList.toggle("hidden", srsOff() || !leechCount);
+    // 복습 꺼짐: 복습 플래너(복습 추가) 버튼 숨김
+    $("#btnAddReviewDeck").classList.toggle("hidden", srsOff());
+    // 복습 꺼짐: 메인 학습 버튼 문구를 '카드 넘겨보기'로
+    $("#btnStudy").querySelector("span").textContent = t(srsOff() ? "deck.browse" : "deck.study");
 
     renderShareButton();
     renderCardList();
@@ -4285,7 +4298,8 @@
     const existing = (Store.state.reviewPlans || []).find(p => p.deckId === currentDeckId && !reviewFinished(p));
     openReviewModal(existing ? existing.id : null, currentDeckId);
   });
-  $("#btnStudy").addEventListener("click", () => startSession(currentDeckId));
+  // 복습 꺼짐이면 '학습'은 일정 없이 전체 카드를 넘겨보는 플래시카드로
+  $("#btnStudy").addEventListener("click", () => srsOff() ? startFlashDeck(currentDeckId) : startSession(currentDeckId));
   $("#btnStudyNew").addEventListener("click", () => startNewSession(currentDeckId));
   $("#btnStudyStarred").addEventListener("click", () => startStarredSession(currentDeckId));
   $("#btnStudyLeeches").addEventListener("click", () => startLeechSession(currentDeckId));
@@ -4493,13 +4507,14 @@
     }, instant ? 0 : 180);
   }
 
-  $("#btnFlash").addEventListener("click", () => {
-    const items = Store.cardsOf(currentDeckId).filter(c => !c.suspended);
+  function startFlashDeck(deckId) {
+    const items = Store.cardsOf(deckId).filter(c => !c.suspended);
     if (!items.length) { toast(t("practice.needCards")); return; }
     flash = { items, i: 0, flipped: false };
     show("flash");
     renderFlash(true);
-  });
+  }
+  $("#btnFlash").addEventListener("click", () => startFlashDeck(currentDeckId));
 
   function flashFlip() {
     if (!flash) return;
@@ -5564,6 +5579,7 @@
     $$("#themeGrid .theme-swatch").forEach(b => b.classList.toggle("active", b.dataset.theme === Store.settings.theme));
     $("#ttsToggle").checked = !!Store.settings.tts;
     $("#cloudSyncToggle").checked = Store.settings.cloudSync !== false;
+    $("#srsOffToggle").checked = !!Store.settings.srsOff;
     $("#repBadgeToggle").checked = Store.settings.repBadge !== false;
     $("#lastRateToggle").checked = Store.settings.lastRate !== false;
     $("#cardBunnyToggle").checked = Store.settings.cardBunny !== false;
@@ -5641,6 +5657,11 @@
     if (session && session.current) updateRepBadge(currentCard());
   });
 
+  $("#srsOffToggle").addEventListener("change", (e) => {
+    Store.setSetting("srsOff", e.target.checked);
+    refreshCurrentView();
+    toast(t(e.target.checked ? "toast.srsOffOn" : "toast.srsOffOff"));
+  });
   $("#cloudSyncToggle").addEventListener("change", (e) => {
     const on = e.target.checked;
     Store.setSetting("cloudSync", on);
