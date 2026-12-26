@@ -2680,6 +2680,8 @@
     $("#btnStudyLeeches").classList.toggle("hidden", srsOff() || !leechCount);
     // 복습 꺼짐: 복습 플래너(복습 추가) 버튼 숨김
     $("#btnAddReviewDeck").classList.toggle("hidden", srsOff());
+    // 복습 꺼짐: 메인 학습 버튼 문구를 '카드 넘겨보기'로
+    $("#btnStudy").querySelector("span").textContent = t(srsOff() ? "deck.browse" : "deck.study");
 
     renderShareButton();
     renderCardList();
@@ -4241,11 +4243,6 @@
   function buildQueue(deckId) {
     const now = Date.now();
     const decks = deckId ? [Store.getDeck(deckId)].filter(Boolean) : Store.state.decks;
-    // 복습 꺼짐: 일정 무시하고 덱의 모든 카드(정지 제외)를 섞어서 돈다
-    if (srsOff()) {
-      const all = decks.flatMap(d => Store.cardsOf(d.id).filter(c => !c.suspended));
-      return all.map(v => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map(p => p[1].id);
-    }
     const due = [];
     const neu = [];
     for (const deck of decks) {
@@ -4301,7 +4298,8 @@
     const existing = (Store.state.reviewPlans || []).find(p => p.deckId === currentDeckId && !reviewFinished(p));
     openReviewModal(existing ? existing.id : null, currentDeckId);
   });
-  $("#btnStudy").addEventListener("click", () => startSession(currentDeckId));
+  // 복습 꺼짐이면 '학습'은 일정 없이 전체 카드를 넘겨보는 플래시카드로
+  $("#btnStudy").addEventListener("click", () => srsOff() ? startFlashDeck(currentDeckId) : startSession(currentDeckId));
   $("#btnStudyNew").addEventListener("click", () => startNewSession(currentDeckId));
   $("#btnStudyStarred").addEventListener("click", () => startStarredSession(currentDeckId));
   $("#btnStudyLeeches").addEventListener("click", () => startLeechSession(currentDeckId));
@@ -4649,7 +4647,6 @@
     const card = currentCard();
     session.revealed = false;
     ratingRow.classList.add("hidden");
-    $("#srsNextRow").classList.add("hidden");
     $("#flipBackRow").classList.add("hidden");
     $("#revealRow").classList.remove("hidden");
     $("#acAnswerWrap").classList.add("hidden");
@@ -4920,19 +4917,12 @@
     }
     showNotes(card, true);
     $("#revealRow").classList.add("hidden");
-    $("#flipBackRow").classList.remove("hidden");
-    // 복습 꺼짐: 평가(일정) 버튼 대신 '다음'만 — 스케줄 변화 없이 전체 카드를 돈다
-    if (srsOff()) {
-      ratingRow.classList.add("hidden");
-      $("#srsNextRow").classList.remove("hidden");
-      $("#keyHint").textContent = t("study.nextHint");
-      return;
-    }
     $("#ivAgain").textContent = SRS.previewInterval(card, 0);
     $("#ivHard").textContent = SRS.previewInterval(card, 1);
     $("#ivGood").textContent = SRS.previewInterval(card, 2);
     $("#ivEasy").textContent = SRS.previewInterval(card, 3);
     ratingRow.classList.remove("hidden");
+    $("#flipBackRow").classList.remove("hidden");
     $("#keyHint").textContent = t("study.keysHint");
   }
 
@@ -4951,20 +4941,10 @@
     updateClozeAllBtn();
     showNotes(card, false);
     ratingRow.classList.add("hidden");
-    $("#srsNextRow").classList.add("hidden");
     $("#flipBackRow").classList.add("hidden");
     $("#revealRow").classList.remove("hidden");
     $("#keyHint").textContent = t("study.revealHint");
   }
-
-  // 복습 꺼짐: 일정 변화 없이 다음 카드로 (전체 카드를 한 바퀴 돈다)
-  function advanceNoSrs() {
-    if (!session || !session.revealed || !session.current) return;
-    session.current = null;
-    session.done++;
-    nextCard();
-  }
-  $("#btnSrsNext").addEventListener("click", advanceNoSrs);
 
   function rate(rating) {
     if (!session || !session.revealed || !session.current) return;
@@ -5268,13 +5248,12 @@
     if (document.querySelector("dialog[open]")) return;
     if (e.code === "Space" || e.code === "Enter") {
       e.preventDefault();
-      // Anki처럼: 공개 전이면 답 공개, 공개 후면 '보통'으로 평가 (복습 꺼짐이면 다음 카드)
+      // Anki처럼: 공개 전이면 답 공개, 공개 후면 '보통'으로 평가
       if (!session?.revealed) reveal();
-      else if (srsOff()) advanceNoSrs();
       else rate(2);
     }
     if (e.code === "Backspace" || e.key === "0") { if (session?.revealed) { e.preventDefault(); unreveal(); } return; }
-    if (!srsOff() && ["1", "2", "3", "4"].includes(e.key)) rate(Number(e.key) - 1);
+    if (["1", "2", "3", "4"].includes(e.key)) rate(Number(e.key) - 1);
     if (e.key === "z" || e.key === "Z") undo();
     if (e.code === "Escape") quitStudy();
   });
