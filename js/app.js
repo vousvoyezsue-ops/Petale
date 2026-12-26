@@ -38,8 +38,6 @@
   let editingCardId = null;
   let editingOccCardId = null;
   let editingDeck = false;
-  // 복습(SRS) 기능 꺼짐 — 켜면 일정 없이 전체 카드를 플래시로 보고, 복습 관련 UI를 숨긴다
-  const srsOff = () => !!(Store.settings && Store.settings.srsOff);
   let selectMode = false;        // 홈 화면 덱 다중 선택 모드
   let selectedDecks = new Set(); // 선택된 덱 id
   let cardSelectMode = false;    // 덱 상세 카드 다중 선택 모드
@@ -1616,12 +1614,10 @@
     // 커버 타일 라벨: 이름 앞 숫자(1, 13…)가 있으면 그 번호, 없으면 첫 글자
     const nm = deck.name.match(/^\s*(\d+)/);
     const coverLabel = nm ? nm[1] : (deck.name.trim()[0] || "·");
-    // 복습 꺼짐: due/new 배지 숨기고 전체 장수만 표시
-    const primary = srsOff() ? "" : countPill(c.due, c.neu, c.total);
-    const secondary = srsOff() ? t("pill.total", { n: c.total })
-      : (c.due && c.neu)
-        ? `${t("pill.new", { n: c.neu })} · ${t("pill.total", { n: c.total })}`
-        : t("pill.total", { n: c.total });
+    const primary = countPill(c.due, c.neu, c.total);
+    const secondary = (c.due && c.neu)
+      ? `${t("pill.new", { n: c.neu })} · ${t("pill.total", { n: c.total })}`
+      : t("pill.total", { n: c.total });
     return `
       <article class="deck-card ${selectMode ? "select-mode" : ""} ${picked ? "picked" : ""}" data-deck="${deck.id}" tabindex="0" role="button" style="--i:${i}; --accent:${cv}">
         ${selectMode ? `
@@ -1957,7 +1953,6 @@
   function renderPlanSection() {
     const host = $("#planSection");
     if (!host) return;
-    if (srsOff()) { host.innerHTML = ""; return; } // 복습 꺼짐 — 공부 플랜 숨김
     const plans = Store.state.plans || [];
     const addBtn = `<button class="btn ghost sm plan-add" id="btnAddPlan">+ <span>${t("plan.add")}</span></button>`;
     if (!plans.length) {
@@ -2204,335 +2199,8 @@
     renderPlanSection();
   });
 
-  /* ══════════ 복습 플래너 (망각곡선) ══════════ */
-  const RV_DAY = 86400000;
-  const rvDayStart = (ts) => { const d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime(); };
-  const rvKey = (ts) => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
-  const rvParse = (key) => new Date(String(key) + "T00:00:00");
-  const rvCleanIv = (s) => [...new Set(String(s || "").split(/[,\s]+/).map(x => parseInt(x, 10)).filter(n => Number.isFinite(n) && n >= 0))].sort((a, b) => a - b);
-  let reviewView = "week";          // week | month
-  let reviewMonthTs = null;         // 월간 뷰 기준(해당 월 1일)
-  let reviewWeekOffset = 0;         // 주간 뷰 기준(0=이번 주, -1=지난주, +1=다음주)
-  let reviewSelDay = null;          // 선택한 날짜 key (주간·월간 공용)
-  let editingReviewId = null;
-
-  const rvWeekStart = (offset = 0) => { // 일요일 시작
-    const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - d.getDay() + offset * 7); return d.getTime();
-  };
-
-  const reviewOpen = () => { try { return localStorage.getItem("petale.review.open") === "1"; } catch { return false; } };
-  const setReviewOpen = (v) => { try { localStorage.setItem("petale.review.open", v ? "1" : "0"); } catch { /* 무시 */ } };
-
-  // 한 복습 플랜의 체크포인트(각 간격 날짜). off 0 = 처음 복습(배지로 구분). end 이후는 제외.
-  // 밀려서 늦게 복습하면, 실제 복습한 날짜(doneAt)를 기준으로 이후 일정을 이어서 재계산한다
-  // (Anki식). 제때·일찍 했으면 원래 간격을 유지해 일정이 당겨지지 않는다.
-  function reviewTasksOf(p) {
-    const endTs = p.end ? rvParse(p.end).getTime() : Infinity;
-    const doneSet = new Set(p.done || []);
-    const doneAt = p.doneAt || {};
-    const offs = [...new Set([0, ...(p.intervals || [])])].sort((a, b) => a - b);
-    let anchorTs = rvDayStart(rvParse(p.start).getTime()); // 기준점(마지막으로 제때/늦게 끝낸 복습일)
-    let anchorOff = 0;
-    const out = [];
-    for (const off of offs) {
-      const scheduledTs = rvDayStart(anchorTs + (off - anchorOff) * RV_DAY);
-      let ts = scheduledTs;
-      const done = doneSet.has(off);
-      if (done) {
-        const actualTs = doneAt[off] ? rvDayStart(rvParse(doneAt[off]).getTime()) : scheduledTs;
-        ts = actualTs; // 끝낸 체크포인트는 실제로 복습한 날짜에 표시
-        // 밀렸으면 그 날짜 기준으로 다음 일정 이어가기, 일찍 했으면 원래 일정 유지
-        anchorTs = actualTs > scheduledTs ? actualTs : scheduledTs;
-        anchorOff = off;
-      }
-      out.push({ planId: p.id, deckId: p.deckId, off, ts, key: rvKey(ts), done, first: off === 0 });
-    }
-    return out.filter(tk => tk.ts <= endTs);
-  }
-  function reviewFinished(p) {
-    if (p.graduated) return true;
-    const tk = reviewTasksOf(p);
-    return tk.length > 0 && tk.every(x => x.done);   // 모든 체크포인트 완료 = 졸업
-  }
-  function activeReviewPlans() {
-    return (Store.state.reviewPlans || []).filter(p => Store.getDeck(p.deckId) && !reviewFinished(p));
-  }
-  function allReviewTasks() {
-    const out = [];
-    for (const p of activeReviewPlans()) for (const tk of reviewTasksOf(p)) out.push(tk);
-    return out;
-  }
-  function toggleReviewDone(planId, off) {
-    const p = Store.getReviewPlan(planId); if (!p) return;
-    const was = reviewFinished(p);
-    const done = new Set(p.done || []);
-    const doneAt = { ...(p.doneAt || {}) };
-    if (done.has(off)) { done.delete(off); delete doneAt[off]; }
-    else { done.add(off); doneAt[off] = rvKey(Date.now()); } // 실제 복습한 날짜 기록(밀림 재조정용)
-    Store.updateReviewPlan(planId, { done: [...done], doneAt });
-    const nowFin = reviewFinished(Store.getReviewPlan(planId));
-    if (nowFin && !was) toast(t("review.graduated"));
-    renderReviewSection();
-  }
-
-  // 밀린(지난 미완료) 복습 플래너 항목을 전부 완료 처리해 '밀린 복습' 묶음을 없앤다. 플랜·향후 복습은 유지.
-  function clearAllOverdueReviews() {
-    const todayStart = rvDayStart(Date.now());
-    const today = rvKey(Date.now());
-    let n = 0;
-    for (const p of activeReviewPlans()) {
-      const over = reviewTasksOf(p).filter(x => !x.done && x.ts < todayStart);
-      if (!over.length) continue;
-      const done = new Set(p.done || []);
-      const doneAt = { ...(p.doneAt || {}) };
-      over.forEach(tk => { if (!done.has(tk.off)) { done.add(tk.off); doneAt[tk.off] = today; n++; } });
-      Store.updateReviewPlan(p.id, { done: [...done], doneAt });
-    }
-    return n;
-  }
-
-  const rvDeckName = (id) => escapeHTML(Store.getDeck(id)?.name || "—");
-  function reviewDayLabel(ts) {
-    const diff = Math.round((ts - rvDayStart(Date.now())) / RV_DAY);
-    if (diff === 0) return t("review.today");
-    if (diff === 1) return t("review.tomorrow");
-    return new Intl.DateTimeFormat(I18N.lang === "ko" ? "ko-KR" : "en-US", { weekday: "short", month: "numeric", day: "numeric" }).format(new Date(ts));
-  }
-  function rvTaskRow(tk, withEdit) {
-    // off 0 = 처음 복습: "+0일" 대신 "첫 복습" 배지로 표시. 체크/해제는 일반 복습과 동일.
-    const offLabel = tk.first
-      ? `<span class="rv-off first-badge">${t("review.firstReview")}</span>`
-      : `<span class="rv-off">+${tk.off}${t("review.dayUnit")}</span>`;
-    return `<div class="rv-task ${tk.first ? "first" : ""} ${tk.done ? "done" : ""}">
-      <button type="button" class="rv-check ${tk.done ? "on" : ""}" data-plan="${tk.planId}" data-off="${tk.off}" aria-label="${t("review.markDone")}"></button>
-      <button type="button" class="rv-deck" data-rv-study="${tk.deckId}">${rvDeckName(tk.deckId)}</button>
-      ${offLabel}
-      ${withEdit ? `<button type="button" class="rv-edit" data-rv-edit="${tk.planId}" aria-label="${t("plan.editBtn")}">⋯</button>` : ""}
-    </div>`;
-  }
-  function reviewWeekHTML(tasks) {
-    const todayK = rvKey(Date.now());
-    const todayStart = rvDayStart(Date.now());
-    const weekStart = rvWeekStart(reviewWeekOffset);
-    const weekEnd = weekStart + 6 * RV_DAY;
-    const byKey = {};
-    for (const tk of tasks) (byKey[tk.key] = byKey[tk.key] || []).push(tk);
-
-    // 선택일이 이번 주에 없으면 보정: 오늘이 이 주에 있으면 오늘, 아니면 주 시작일
-    let selTs = reviewSelDay ? rvParse(reviewSelDay).getTime() : null;
-    if (selTs == null || selTs < weekStart || selTs > weekEnd) {
-      selTs = (todayStart >= weekStart && todayStart <= weekEnd) ? todayStart : weekStart;
-      reviewSelDay = rvKey(selTs);
-    }
-    const selK = rvKey(selTs);
-
-    const wds = I18N.lang === "ko" ? ["일", "월", "화", "수", "목", "금", "토"] : ["S", "M", "T", "W", "T", "F", "S"];
-    const fmt = new Intl.DateTimeFormat(I18N.lang === "ko" ? "ko-KR" : "en-US", { month: "numeric", day: "numeric" });
-    const rangeLabel = `${fmt.format(new Date(weekStart))} – ${fmt.format(new Date(weekEnd))}`;
-
-    let cells = "";
-    for (let i = 0; i < 7; i++) {
-      const ts = weekStart + i * RV_DAY;
-      const key = rvKey(ts);
-      const list = byKey[key] || [];
-      const undone = list.filter(x => !x.done).length;
-      const dot = list.length
-        ? `<span class="rv-dot ${undone ? "" : "alldone"}">${list.length}</span>`
-        : `<span class="rv-dot-empty"></span>`;
-      const cls = [i === 0 ? "sun" : "", i === 6 ? "sat" : "", key === todayK ? "today" : "", key === selK ? "sel" : "", list.length ? "has" : ""].filter(Boolean).join(" ");
-      cells += `<button type="button" class="rv-day ${cls}" data-day="${key}">
-        <span class="rv-dw">${wds[i]}</span><span class="rv-dn">${new Date(ts).getDate()}</span>${dot}
-      </button>`;
-    }
-    let html = `<div class="rv-weekcal">
-      <div class="rv-wk-top">
-        <button type="button" class="rv-nav" id="rvPrevWeek" aria-label="prev">‹</button>
-        <span class="rv-wk-range">${reviewWeekOffset === 0 ? t("review.thisWeek") : rangeLabel}</span>
-        <button type="button" class="rv-nav" id="rvNextWeek" aria-label="next">›</button>
-      </div>
-      <div class="rv-week-row">${cells}</div>
-    </div>`;
-
-    // 밀린 복습(지난 미완료) — 어느 주를 보든 항상 노출
-    const overdue = tasks.filter(x => !x.done && x.ts < todayStart).sort((a, b) => a.ts - b.ts || a.off - b.off);
-    if (overdue.length) {
-      html += `<div class="rv-group overdue"><div class="rv-group-head">${t("review.overdue")} · ${overdue.length}`
-        + `<button type="button" class="rv-clear-over" id="rvClearOver">${t("review.clearOverdue")}</button></div>`
-        + `${overdue.map(tk => rvTaskRow(tk, true)).join("")}</div>`;
-    }
-
-    // 선택한 날의 복습
-    const sel = (byKey[selK] || []).slice().sort((a, b) => a.off - b.off);
-    const selLabel = reviewDayLabel(selTs);
-    html += `<div class="rv-day-list"><div class="rv-group-head">${selLabel}</div>`;
-    html += sel.length ? sel.map(tk => rvTaskRow(tk, true)).join("") : `<p class="review-empty">${t("review.dayNone")}</p>`;
-    html += `</div>`;
-    return html;
-  }
-  function reviewMonthBase() {
-    if (reviewMonthTs) return reviewMonthTs;
-    const d = new Date(); d.setDate(1); d.setHours(0, 0, 0, 0); return d.getTime();
-  }
-  function reviewMonthShift(delta) {
-    const d = new Date(reviewMonthBase()); d.setMonth(d.getMonth() + delta); d.setDate(1); d.setHours(0, 0, 0, 0); return d.getTime();
-  }
-  function reviewMonthHTML(tasks) {
-    const base = new Date(reviewMonthBase());
-    const year = base.getFullYear(), month = base.getMonth();
-    const startWd = new Date(year, month, 1).getDay();
-    const days = new Date(year, month + 1, 0).getDate();
-    const todayK = rvKey(Date.now());
-    const byKey = {};
-    for (const tk of tasks) (byKey[tk.key] = byKey[tk.key] || []).push(tk);
-    const monthLabel = new Intl.DateTimeFormat(I18N.lang === "ko" ? "ko-KR" : "en-US", { year: "numeric", month: "long" }).format(base);
-    const wds = (I18N.lang === "ko" ? ["일", "월", "화", "수", "목", "금", "토"] : ["S", "M", "T", "W", "T", "F", "S"]).map(w => `<span class="rv-wd">${w}</span>`).join("");
-    let cells = "";
-    for (let i = 0; i < startWd; i++) cells += `<span class="rv-cell empty"></span>`;
-    for (let d = 1; d <= days; d++) {
-      const key = `${year}-${String(month + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-      const list = byKey[key] || [];
-      const undone = list.filter(x => !x.done).length;
-      const dot = list.length ? `<span class="rv-dot ${undone ? "" : "alldone"}">${list.length}</span>` : "";
-      cells += `<button type="button" class="rv-cell ${key === todayK ? "today" : ""} ${key === reviewSelDay ? "sel" : ""} ${list.length ? "has" : ""}" data-day="${key}">${d}${dot}</button>`;
-    }
-    let html = `<div class="rv-weekcal rv-monthcal">
-      <div class="rv-cal-top"><button type="button" class="rv-nav" id="rvPrevMonth" aria-label="prev">‹</button><span class="rv-month">${monthLabel}</span><button type="button" class="rv-nav" id="rvNextMonth" aria-label="next">›</button></div>
-      <div class="rv-wds">${wds}</div><div class="rv-grid">${cells}</div>
-    </div>`;
-    const sel = reviewSelDay && byKey[reviewSelDay];
-    if (sel && sel.length) {
-      html += `<div class="rv-day-list"><div class="rv-group-head">${reviewDayLabel(rvParse(reviewSelDay).getTime())}</div>${sel.slice().sort((a, b) => a.off - b.off).map(tk => rvTaskRow(tk, true)).join("")}</div>`;
-    }
-    return html;
-  }
-
-  function renderReviewSection() {
-    const host = $("#reviewSection"); if (!host) return;
-    if (srsOff()) { host.innerHTML = ""; return; } // 복습 꺼짐 — 복습 플래너 숨김
-    const open = reviewOpen();
-    const plans = activeReviewPlans();
-    const tasks = allReviewTasks();
-    const todayK = rvKey(Date.now());
-    const todayStart = rvDayStart(Date.now());
-    const due = tasks.filter(x => !x.done && (x.key === todayK || x.ts < todayStart)).length;
-    const chev = `<svg class="rv-chev ${open ? "open" : ""}" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>`;
-    const badge = due > 0 ? `<span class="rv-badge">${due}</span>` : "";
-    let html = `<div class="review-head">
-      <button type="button" class="review-toggle" id="reviewToggle" aria-expanded="${open}">${chev}<h3>${t("review.title")}</h3>${badge}</button>
-      <button type="button" class="btn ghost sm review-add" id="btnAddReview">+ <span>${t("review.add")}</span></button>
-    </div>`;
-    if (open) {
-      if (!plans.length) {
-        html += `<p class="review-empty">${t("review.empty")}</p>`;
-      } else {
-        html += `<div class="review-body">
-          <div class="rv-tabs">
-            <button type="button" class="rv-tab ${reviewView === "week" ? "on" : ""}" data-rv="week">${t("review.week")}</button>
-            <button type="button" class="rv-tab ${reviewView === "month" ? "on" : ""}" data-rv="month">${t("review.month")}</button>
-          </div>
-          ${reviewView === "week" ? reviewWeekHTML(tasks) : reviewMonthHTML(tasks)}
-        </div>`;
-      }
-    }
-    host.innerHTML = html;
-    $("#reviewToggle")?.addEventListener("click", () => { setReviewOpen(!open); renderReviewSection(); });
-    $("#btnAddReview")?.addEventListener("click", () => openReviewModal(null));
-    if (open && plans.length) {
-      host.querySelectorAll(".rv-tab").forEach(b => b.addEventListener("click", () => { reviewView = b.dataset.rv; renderReviewSection(); }));
-      host.querySelectorAll(".rv-check").forEach(b => b.addEventListener("click", () => toggleReviewDone(b.dataset.plan, Number(b.dataset.off))));
-      host.querySelectorAll("[data-rv-study]").forEach(el => el.addEventListener("click", () => startSession(el.dataset.rvStudy)));
-      host.querySelectorAll("[data-rv-edit]").forEach(el => el.addEventListener("click", () => openReviewModal(el.dataset.rvEdit)));
-      $("#rvClearOver")?.addEventListener("click", () => {
-        confirmDialog(t("confirm.clearOverdue"), t("confirm.clearOverdueText"), () => {
-          const n = clearAllOverdueReviews();
-          renderReviewSection();
-          toast(t("toast.overdueCleared", { n }));
-        }, t("review.clearOverdue"));
-      });
-      host.querySelectorAll("[data-day]").forEach(c => c.addEventListener("click", () => { reviewSelDay = c.dataset.day; renderReviewSection(); }));
-      $("#rvPrevMonth")?.addEventListener("click", () => { reviewMonthTs = reviewMonthShift(-1); renderReviewSection(); });
-      $("#rvNextMonth")?.addEventListener("click", () => { reviewMonthTs = reviewMonthShift(1); renderReviewSection(); });
-      $("#rvPrevWeek")?.addEventListener("click", () => { reviewWeekOffset -= 1; reviewSelDay = null; renderReviewSection(); });
-      $("#rvNextWeek")?.addEventListener("click", () => { reviewWeekOffset += 1; reviewSelDay = null; renderReviewSection(); });
-      const wk = host.querySelector(".rv-weekcal");
-      if (wk) {
-        let sx = 0, sy = 0;
-        wk.addEventListener("touchstart", (e) => { const p = e.touches[0]; sx = p.clientX; sy = p.clientY; }, { passive: true });
-        wk.addEventListener("touchend", (e) => {
-          const p = e.changedTouches[0]; const dx = p.clientX - sx, dy = p.clientY - sy;
-          if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.4) {
-            reviewWeekOffset += dx < 0 ? 1 : -1; reviewSelDay = null; renderReviewSection();
-          }
-        }, { passive: true });
-      }
-    }
-  }
-
-  function reviewDeckOptions(selId) {
-    const decks = sortDecks(Store.state.decks);
-    const byFolder = new Map();
-    for (const d of decks) { const k = d.folderId || ""; (byFolder.get(k) || byFolder.set(k, []).get(k)).push(d); }
-    const opt = d => `<option value="${d.id}" ${d.id === selId ? "selected" : ""}>${escapeHTML(d.name)}</option>`;
-    const folders = sortFolders([...byFolder.keys()].filter(Boolean).map(id => Store.getFolder(id)).filter(Boolean));
-    let html = "";
-    for (const f of folders) html += `<optgroup label="${escapeHTML(f.name)}">${byFolder.get(f.id).map(opt).join("")}</optgroup>`;
-    if (byFolder.has("")) { const u = byFolder.get(""); html += folders.length ? `<optgroup label="${escapeHTML(t("plan.ungrouped"))}">${u.map(opt).join("")}</optgroup>` : u.map(opt).join(""); }
-    return html;
-  }
-  function renderReviewPreview() {
-    const host = $("#reviewPreview"); if (!host) return;
-    const start = $("#reviewStartInput").value;
-    const iv = rvCleanIv($("#reviewIntervalsInput").value);
-    const end = $("#reviewEndInput").value;
-    if (!start || !iv.length) { host.innerHTML = ""; return; }
-    const endTs = end ? rvParse(end).getTime() : Infinity;
-    const base = rvParse(start).getTime();
-    const fmt = new Intl.DateTimeFormat(I18N.lang === "ko" ? "ko-KR" : "en-US", { month: "numeric", day: "numeric" });
-    const firstChip = base <= endTs ? `<span class="rv-chip first">${t("review.firstReview")} · ${fmt.format(new Date(rvDayStart(base)))}</span>` : "";
-    const chips = firstChip + iv.filter(off => off > 0).map(off => { const ts = rvDayStart(base + off * RV_DAY); return ts <= endTs ? `<span class="rv-chip">+${off}${t("review.dayUnit")} · ${fmt.format(new Date(ts))}</span>` : ""; }).filter(Boolean).join("");
-    host.innerHTML = `<div class="rv-chips">${chips || `<span class="rv-chip muted">${t("review.noneInRange")}</span>`}</div>`;
-  }
-  function openReviewModal(id, presetDeckId) {
-    if (!Store.state.decks.length) { toast(t("review.needDeck")); return; }
-    editingReviewId = id || null;
-    const p = id ? Store.getReviewPlan(id) : null;
-    $("#reviewModalTitle").textContent = p ? t("review.editTitle") : t("review.newTitle");
-    $("#reviewModalSubmit").textContent = p ? t("plan.save") : t("review.create");
-    const defDeck = p ? p.deckId : (presetDeckId || sortDecks(Store.state.decks)[0]?.id);
-    $("#reviewDeckSel").innerHTML = reviewDeckOptions(defDeck);
-    $("#reviewStartInput").value = p ? p.start : rvKey(Date.now());
-    $("#reviewIntervalsInput").value = (p ? p.intervals : [1, 3, 7, 14, 30]).join(", ");
-    $("#reviewEndInput").value = p && p.end ? p.end : "";
-    $("#reviewDelete").classList.toggle("hidden", !p);
-    renderReviewPreview();
-    $("#reviewModal").showModal();
-  }
-  $("#reviewStartInput").addEventListener("change", renderReviewPreview);
-  $("#reviewIntervalsInput").addEventListener("input", renderReviewPreview);
-  $("#reviewEndInput").addEventListener("change", renderReviewPreview);
-  $("#reviewDelete").addEventListener("click", () => {
-    if (!editingReviewId) return;
-    confirmDialog(t("review.deleteTitle"), t("review.deleteConfirm"), () => {
-      Store.deleteReviewPlan(editingReviewId);
-      $("#reviewModal").close();
-      renderReviewSection();
-    });
-  });
-  $("#reviewForm").addEventListener("submit", () => {
-    const deckId = $("#reviewDeckSel").value;
-    const start = $("#reviewStartInput").value;
-    const intervals = rvCleanIv($("#reviewIntervalsInput").value);
-    const end = $("#reviewEndInput").value || null;
-    if (!deckId || !start || !intervals.length) return;
-    if (editingReviewId) Store.updateReviewPlan(editingReviewId, { deckId, start, intervals, end, graduated: false });
-    else Store.addReviewPlan({ deckId, start, intervals, end });
-    if (!reviewOpen()) setReviewOpen(true);
-    renderReviewSection();
-  });
-
   function renderHome() {
     renderFolderBar();
-    renderReviewSection();
     const grid = $("#deckGrid");
     const hasFolders = Store.state.folders.length > 0;
     // mode: 'overview'(최상위·폴더 있음) | 'folder'(폴더 안) | 'starred' | 'flat'(폴더 없음 폴백)
@@ -2581,7 +2249,7 @@
     // "모두 학습"은 지금 할 수 있는(예정 복습+남은 새) 게 있을 때만
     const all = aggCounts(Store.state.decks);
     const waiting = all.due + all.neu;
-    $("#btnStudyAll").classList.toggle("hidden", !waiting || selectMode || srsOff());
+    $("#btnStudyAll").classList.toggle("hidden", !waiting || selectMode);
     $("#btnNewDeck").classList.toggle("hidden", selectMode);
 
     // 선택 모드 토글: 개요에서는 숨김(덱 아닌 폴더 카드뿐), 그 외 덱이 있을 때만
@@ -2661,25 +2329,20 @@
     $("#deckDesc").textContent = deck.desc || "";
 
     const c = Store.deckCounts(deck.id);
-    // 복습 꺼짐: due/새 카드 통계 숨기고 전체만
-    $("#deckStatRow").innerHTML = srsOff()
-      ? `<div class="mini-stat tone-ink"><b>${c.total}</b><span>${t("deck.total")}</span></div>`
-      : `
+    $("#deckStatRow").innerHTML = `
       <div class="mini-stat tone-pink"><b>${c.due}</b><span>${t("deck.due")}</span></div>
       <div class="mini-stat tone-green"><b>${c.neu}</b><span>${t("deck.new")}</span></div>
       <div class="mini-stat tone-ink"><b>${c.total}</b><span>${t("deck.total")}</span></div>`;
 
-    // 아직 안 본 새 카드가 있을 때만 '새 카드만' 버튼 노출 (복습 꺼짐이면 숨김)
+    // 아직 안 본 새 카드가 있을 때만 '새 카드만' 버튼 노출
     const newCount = Store.cardsOf(deck.id).filter(c => SRS.isNew(c) && !c.suspended).length;
-    $("#btnStudyNew").classList.toggle("hidden", srsOff() || !newCount);
+    $("#btnStudyNew").classList.toggle("hidden", !newCount);
     // 별표한 카드가 있을 때만 '별표 학습' 버튼 노출
     const starredCount = Store.cardsOf(deck.id).filter(c => c.starred && !c.suspended).length;
-    $("#btnStudyStarred").classList.toggle("hidden", srsOff() || !starredCount);
-    // '다시'를 자주 누른(≥5회) 카드가 있을 때만 '자주 틀림' 버튼 노출 (복습 꺼짐이면 숨김)
+    $("#btnStudyStarred").classList.toggle("hidden", !starredCount);
+    // '다시'를 자주 누른(≥5회) 카드가 있을 때만 '자주 틀림' 버튼 노출
     const leechCount = Store.cardsOf(deck.id).filter(isLeech).length;
-    $("#btnStudyLeeches").classList.toggle("hidden", srsOff() || !leechCount);
-    // 복습 꺼짐: 복습 플래너(복습 추가) 버튼 숨김
-    $("#btnAddReviewDeck").classList.toggle("hidden", srsOff());
+    $("#btnStudyLeeches").classList.toggle("hidden", !leechCount);
 
     renderShareButton();
     renderCardList();
@@ -4241,11 +3904,6 @@
   function buildQueue(deckId) {
     const now = Date.now();
     const decks = deckId ? [Store.getDeck(deckId)].filter(Boolean) : Store.state.decks;
-    // 복습 꺼짐: 일정 무시하고 덱의 모든 카드(정지 제외)를 섞어서 돈다
-    if (srsOff()) {
-      const all = decks.flatMap(d => Store.cardsOf(d.id).filter(c => !c.suspended));
-      return all.map(v => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map(p => p[1].id);
-    }
     const due = [];
     const neu = [];
     for (const deck of decks) {
@@ -4297,10 +3955,6 @@
     startSessionWith(neu.map(c => c.id), { emptyMsg: t("study.noNew") });
   }
 
-  $("#btnAddReviewDeck").addEventListener("click", () => {
-    const existing = (Store.state.reviewPlans || []).find(p => p.deckId === currentDeckId && !reviewFinished(p));
-    openReviewModal(existing ? existing.id : null, currentDeckId);
-  });
   $("#btnStudy").addEventListener("click", () => startSession(currentDeckId));
   $("#btnStudyNew").addEventListener("click", () => startNewSession(currentDeckId));
   $("#btnStudyStarred").addEventListener("click", () => startStarredSession(currentDeckId));
@@ -4509,14 +4163,13 @@
     }, instant ? 0 : 180);
   }
 
-  function startFlashDeck(deckId) {
-    const items = Store.cardsOf(deckId).filter(c => !c.suspended);
+  $("#btnFlash").addEventListener("click", () => {
+    const items = Store.cardsOf(currentDeckId).filter(c => !c.suspended);
     if (!items.length) { toast(t("practice.needCards")); return; }
     flash = { items, i: 0, flipped: false };
     show("flash");
     renderFlash(true);
-  }
-  $("#btnFlash").addEventListener("click", () => startFlashDeck(currentDeckId));
+  });
 
   function flashFlip() {
     if (!flash) return;
@@ -4649,7 +4302,6 @@
     const card = currentCard();
     session.revealed = false;
     ratingRow.classList.add("hidden");
-    $("#srsNextRow").classList.add("hidden");
     $("#flipBackRow").classList.add("hidden");
     $("#revealRow").classList.remove("hidden");
     $("#acAnswerWrap").classList.add("hidden");
@@ -4920,19 +4572,12 @@
     }
     showNotes(card, true);
     $("#revealRow").classList.add("hidden");
-    $("#flipBackRow").classList.remove("hidden");
-    // 복습 꺼짐: 평가(일정) 버튼 대신 '다음'만 — 스케줄 변화 없이 전체 카드를 돈다
-    if (srsOff()) {
-      ratingRow.classList.add("hidden");
-      $("#srsNextRow").classList.remove("hidden");
-      $("#keyHint").textContent = t("study.nextHint");
-      return;
-    }
     $("#ivAgain").textContent = SRS.previewInterval(card, 0);
     $("#ivHard").textContent = SRS.previewInterval(card, 1);
     $("#ivGood").textContent = SRS.previewInterval(card, 2);
     $("#ivEasy").textContent = SRS.previewInterval(card, 3);
     ratingRow.classList.remove("hidden");
+    $("#flipBackRow").classList.remove("hidden");
     $("#keyHint").textContent = t("study.keysHint");
   }
 
@@ -4951,20 +4596,10 @@
     updateClozeAllBtn();
     showNotes(card, false);
     ratingRow.classList.add("hidden");
-    $("#srsNextRow").classList.add("hidden");
     $("#flipBackRow").classList.add("hidden");
     $("#revealRow").classList.remove("hidden");
     $("#keyHint").textContent = t("study.revealHint");
   }
-
-  // 복습 꺼짐: 일정 변화 없이 다음 카드로 (전체 카드를 한 바퀴 돈다)
-  function advanceNoSrs() {
-    if (!session || !session.revealed || !session.current) return;
-    session.current = null;
-    session.done++;
-    nextCard();
-  }
-  $("#btnSrsNext").addEventListener("click", advanceNoSrs);
 
   function rate(rating) {
     if (!session || !session.revealed || !session.current) return;
@@ -5268,13 +4903,12 @@
     if (document.querySelector("dialog[open]")) return;
     if (e.code === "Space" || e.code === "Enter") {
       e.preventDefault();
-      // Anki처럼: 공개 전이면 답 공개, 공개 후면 '보통'으로 평가 (복습 꺼짐이면 다음 카드)
+      // Anki처럼: 공개 전이면 답 공개, 공개 후면 '보통'으로 평가
       if (!session?.revealed) reveal();
-      else if (srsOff()) advanceNoSrs();
       else rate(2);
     }
     if (e.code === "Backspace" || e.key === "0") { if (session?.revealed) { e.preventDefault(); unreveal(); } return; }
-    if (!srsOff() && ["1", "2", "3", "4"].includes(e.key)) rate(Number(e.key) - 1);
+    if (["1", "2", "3", "4"].includes(e.key)) rate(Number(e.key) - 1);
     if (e.key === "z" || e.key === "Z") undo();
     if (e.code === "Escape") quitStudy();
   });
@@ -5321,26 +4955,8 @@
     burstPetals();
     // 라운드 완료 처리: 카드 횟수(회째) 초기화(무조건) + 자동 별표 초기화(설정 켜졌을 때)
     Store.finishRound(session.deckIds, !!Store.settings.autoStarReset);
-    // 오늘 할 걸 전부 끝낸(due·새 카드 0) 덱은 자동으로 복습 목록에 넣는다
-    const added = maybeAutoAddReview(session.deckIds);
-    if (added.length) toast(added.length === 1 ? t("review.autoAdded", { deck: added[0] }) : t("review.autoAddedN", { n: added.length }));
   }
 
-  // 세션에서 다룬 덱 중 '오늘 할 일(복습+새)'이 0이 된 덱을 복습 플래너에 자동 등록
-  function maybeAutoAddReview(deckIds) {
-    const added = [];
-    for (const deckId of (deckIds || [])) {
-      const deck = Store.getDeck(deckId); if (!deck) continue;
-      const c = Store.deckCounts(deckId);
-      if (c.total === 0 || c.due > 0 || c.neu > 0) continue;              // 아직 할 게 남음
-      const studied = Store.cardsOf(deckId).some(x => !x.suspended && x.reps > 0);
-      if (!studied) continue;                                            // 실제 학습된 카드가 있어야
-      if ((Store.state.reviewPlans || []).some(p => p.deckId === deckId && !reviewFinished(p))) continue; // 이미 있음
-      Store.addReviewPlan({ deckId, start: rvKey(Date.now()), intervals: [1, 3, 7, 14, 30], end: null });
-      added.push(deck.name);
-    }
-    return added;
-  }
 
   function burstPetals() {
     const host = $("#petalBurst");
@@ -5600,7 +5216,6 @@
     $$("#themeGrid .theme-swatch").forEach(b => b.classList.toggle("active", b.dataset.theme === Store.settings.theme));
     $("#ttsToggle").checked = !!Store.settings.tts;
     $("#cloudSyncToggle").checked = Store.settings.cloudSync !== false;
-    $("#srsOffToggle").checked = !!Store.settings.srsOff;
     $("#repBadgeToggle").checked = Store.settings.repBadge !== false;
     $("#lastRateToggle").checked = Store.settings.lastRate !== false;
     $("#cardBunnyToggle").checked = Store.settings.cardBunny !== false;
@@ -5678,11 +5293,6 @@
     if (session && session.current) updateRepBadge(currentCard());
   });
 
-  $("#srsOffToggle").addEventListener("change", (e) => {
-    Store.setSetting("srsOff", e.target.checked);
-    refreshCurrentView();
-    toast(t(e.target.checked ? "toast.srsOffOn" : "toast.srsOffOff"));
-  });
   $("#cloudSyncToggle").addEventListener("change", (e) => {
     const on = e.target.checked;
     Store.setSetting("cloudSync", on);
