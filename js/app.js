@@ -2632,6 +2632,20 @@
     );
   });
 
+  // 선택한 덱들을 한 파일로 내보내기 (이미지 포함, 가져오기 때 각각 새 덱으로 복원)
+  $("#bulkExport").addEventListener("click", () => {
+    const ids = [...selectedDecks];
+    if (!ids.length) return;
+    const bundle = Store.exportDecksBundle(ids);
+    const blob = new Blob([JSON.stringify(bundle)], { type: "application/json" });
+    const stamp = Store.todayKey();
+    const name = ids.length === 1
+      ? `${(Store.getDeck(ids[0])?.name || "deck").replace(/[\\/:*?"<>|]/g, "_")}.petale.json`
+      : `petale-decks-${ids.length}-${stamp}.petale.json`;
+    downloadBlob(blob, name);
+    toast(t("toast.decksExported", { n: ids.length }));
+  });
+
   /* ══════════ 덱 상세 ══════════ */
   function renderDeck() {
     const deck = Store.getDeck(currentDeckId);
@@ -4036,11 +4050,12 @@
     $("#importError").textContent = "";
     try {
       const bundle = JSON.parse(await file.text());
-      const { count } = Store.importDeckBundle(bundle, currentDeckId);
+      const res = Store.importDeckBundle(bundle, currentDeckId);
       $("#importModal").close();
       cardSelectMode = false; selectedCards.clear();
+      if (res.multi) { renderHome(); show("home"); toast(t("imp.doneMultiDecks", { n: res.deckCount, c: res.count })); return; }
       renderDeck();
-      toast(t("imp.done", { n: count }));
+      toast(t("imp.done", { n: res.count }));
     } catch (e) {
       $("#importError").textContent = e && e.message === "bad_file" ? t("imp.badDeckFile") : t("imp.fail");
     }
