@@ -2306,18 +2306,26 @@
     );
   });
 
-  // 선택한 덱들을 한 파일로 내보내기 (이미지 포함, 가져오기 때 각각 새 덱으로 복원)
+  // 선택한 덱들을 각각 개별 파일로 한 번에 내보내기 (덱마다 .petale.json 하나씩, 이미지 포함)
   $("#bulkExport").addEventListener("click", () => {
     const ids = [...selectedDecks];
     if (!ids.length) return;
-    const bundle = Store.exportDecksBundle(ids);
-    const blob = new Blob([JSON.stringify(bundle)], { type: "application/json" });
-    const stamp = Store.todayKey();
-    const name = ids.length === 1
-      ? `${(Store.getDeck(ids[0])?.name || "deck").replace(/[\\/:*?"<>|]/g, "_")}.petale.json`
-      : `petale-decks-${ids.length}-${stamp}.petale.json`;
-    downloadBlob(blob, name);
-    toast(t("toast.decksExported", { n: ids.length }));
+    const used = new Set();
+    let n = 0;
+    ids.forEach((id, i) => {
+      const deck = Store.getDeck(id);
+      const bundle = Store.exportDeckBundle(id);
+      if (!deck || !bundle) return;
+      const base = ((deck.name || "deck").replace(/[\\/:*?"<>|]/g, "_").trim()) || "deck";
+      let name = `${base}.petale.json`;
+      for (let k = 2; used.has(name); k++) name = `${base} (${k}).petale.json`;
+      used.add(name);
+      const blob = new Blob([JSON.stringify(bundle)], { type: "application/json" });
+      // 브라우저가 연속 다운로드를 막지 않도록 조금씩 간격을 둔다
+      setTimeout(() => downloadBlob(blob, name), i * 250);
+      n++;
+    });
+    toast(t("toast.decksExported", { n }));
   });
 
   /* ══════════ 덱 상세 ══════════ */
