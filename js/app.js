@@ -3174,7 +3174,8 @@
 
     const front = getRich($("#cardFrontInput"));
     const back = getRich($("#cardBackInput"));
-    if (richIsEmpty($("#cardFrontInput")) || richIsEmpty($("#cardBackInput"))) { e.preventDefault(); return; }
+    // 앞면은 글자가 있어야 하지만, 뒷면은 사진만 넣어도(글자 없이) 저장되게 한다.
+    if (richIsEmpty($("#cardFrontInput")) || (richIsEmpty($("#cardBackInput")) && !backImageId)) { e.preventDefault(); return; }
     if (editingCardId && editCard && editCard.type !== "basic") {
       // 빈칸 → 기본 형식 변환(형제 빈칸 카드는 한 장으로 합치고 학습 일정 유지)
       Store.convertCardType(editingCardId, "basic", { front, back, notes, noteImageId, noteImageIds, backImageId, frontImageId, section, ...scaleValues() });
@@ -5890,15 +5891,8 @@
 
   // PWA: 오프라인 지원 + 홈 화면 설치 (https 또는 localhost에서만 동작)
   if ("serviceWorker" in navigator) {
-    // 새 배포가 뜨면 자동으로 최신 버전으로 갱신한다.
-    // 이미 SW가 제어 중이던 페이지에서만(= 재방문/업데이트) 새 SW 활성화 시 새로고침 → 첫 방문엔 불필요한 리로드 없음.
-    const hadController = !!navigator.serviceWorker.controller;
-    let swRefreshing = false;
-    navigator.serviceWorker.addEventListener("controllerchange", () => {
-      if (swRefreshing || !hadController) return;
-      swRefreshing = true;
-      location.reload();
-    });
+    // 새 배포는 백그라운드로 받아두기만 하고, 페이지를 자동으로 새로고침하지는 않는다.
+    // (네트워크 우선 전략이라 온라인이면 최신 파일을 받아오고, 새 버전은 다음에 직접 새로고침할 때 적용된다.)
     navigator.serviceWorker.register("sw.js").then(reg => {
       reg.update?.();
       // 주기적으로 + 앱이 다시 보일 때 새 버전 확인 (설치형 PWA가 재개될 때도 갱신)
