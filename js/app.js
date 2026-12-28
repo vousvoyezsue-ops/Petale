@@ -5195,8 +5195,9 @@
     .note-img-grid .note-img{max-width:38%}
     .pdf-card.img-only{display:inline-block;width:49%;vertical-align:top;padding:2mm 0}
     .pdf-card.img-only .pdf-body{padding:0 2mm}
-    .pdf-card.img-only .pdf-tnum{display:block;font-size:9pt;font-weight:700;color:#ccbfb1;margin-bottom:1mm}
-    .pdf-card.img-only .pdf-img{max-width:100%;max-height:52mm;margin-top:0}
+    .pdf-card.img-only .pdf-tnum{font-size:9pt;font-weight:700;color:#ccbfb1;margin-right:2mm}
+    .pdf-card.img-only .pdf-cap{display:inline;font-weight:700;font-size:9.5pt;color:#2b2724}
+    .pdf-card.img-only .pdf-img{max-width:100%;max-height:52mm;margin-top:1mm}
     .face-withimg{display:flex;gap:3mm;align-items:flex-start}
     .face-withimg .face-txt{flex:1 1 auto;min-width:0}
     mark{padding:0 .15em;border-radius:.2em}
@@ -5218,11 +5219,16 @@
 
   function pdfCardHTML(card, n) {
     const imgTag = (id) => { const src = id ? Store.getMedia(id) : null; return src ? `<img class="pdf-img" src="${src}" alt="">` : ""; };
-    // 글자 없이 사진만 있는 기본 카드 → 작은 타일로(나란히 배치됨)
-    if (card.type === "basic" && !pdfHasText(card.front) && !pdfHasText(card.back)
-        && (card.frontImageId || card.backImageId)) {
-      return `<div class="pdf-card img-only"><div class="pdf-body"><span class="pdf-tnum">${n}</span>`
-        + `${imgTag(card.frontImageId)}${imgTag(card.backImageId)}</div></div>`;
+    // 사진이 중심인 기본 카드(글자가 거의 없음) → 작은 타일로 나란히 배치. 짧은 라벨은 사진 위에.
+    if (card.type === "basic" && (card.frontImageId || card.backImageId)) {
+      const stripLen = (h) => String(h || "").replace(/<[^>]*>/g, "").replace(/&nbsp;/gi, " ").trim().length;
+      if (stripLen(card.front) + stripLen(card.back) <= 30) {
+        const cap = [pdfHasText(card.front) ? sanitizeRichHTML(card.front) : "",
+                     pdfHasText(card.back) ? sanitizeRichHTML(card.back) : ""].filter(Boolean).join(" — ");
+        return `<div class="pdf-card img-only"><div class="pdf-body"><span class="pdf-tnum">${n}</span>`
+          + (cap ? `<div class="pdf-cap">${cap}</div>` : "")
+          + `${imgTag(card.frontImageId)}${imgTag(card.backImageId)}</div></div>`;
+      }
     }
     let inner;
     if (card.type === "cloze") {
