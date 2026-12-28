@@ -5264,8 +5264,51 @@
       + `<h1 class="ttl">${t("pdf.title")}</h1>`
       + `<div class="sub">${t("pdf.summary", { decks: decks.length, cards: totalCards })} · ${Store.todayKey()}</div></section>`;
 
-    // 메인 창에서 바로 인쇄 → PDF. 숨은 iframe보다 모바일·설치형 PWA에서 훨씬 안정적이고,
-    // 이미 로드돼 있는 KaTeX(renderMathIn)와 폰트를 그대로 쓴다.
+    // 깨끗한 단독 문서를 새 탭에 열고, 그 문서가 스스로 인쇄창을 띄운다.
+    // 앱 화면을 통째로 인쇄하면 모바일·설치형 PWA에서 빈 페이지가 나오는 걸 피한다.
+    const base = document.baseURI;
+    const katexCss = new URL("vendor/katex/katex.min.css", base).href;
+    const katexJs = new URL("vendor/katex/katex.min.js", base).href;
+    const autoJs = new URL("vendor/katex/auto-render.min.js", base).href;
+    const toolbarCss =
+      `.pdf-toolbar{position:sticky;top:0;z-index:10;display:flex;gap:10px;align-items:center;flex-wrap:wrap;`
+      + `padding:12px 16px;background:#fff;border-bottom:1px solid #eadfd4;`
+      + `font-family:"Apple SD Gothic Neo","Pretendard","Noto Sans KR",system-ui,sans-serif}`
+      + `.pdf-toolbar button{font:inherit;font-weight:700;color:#fff;background:#c97f97;border:0;border-radius:8px;padding:9px 18px;cursor:pointer}`
+      + `.pdf-toolbar .hint{color:#8a8078;font-size:13px}`
+      + `@media print{.pdf-toolbar{display:none!important}}`;
+    const runner =
+      `(function(){function go(){try{if(window.renderMathInElement){renderMathInElement(document.body,{delimiters:[`
+      + `{left:"$$",right:"$$",display:true},{left:"\\\\[",right:"\\\\]",display:true},`
+      + `{left:"$",right:"$",display:false},{left:"\\\\(",right:"\\\\)",display:false}],`
+      + `throwOnError:false,ignoredTags:["script","style","textarea","pre","code"]});}}catch(e){}`
+      + `window.focus();setTimeout(function(){try{window.print();}catch(e){}},350);}`
+      + `var imgs=[].slice.call(document.images),n=imgs.filter(function(i){return !i.complete;}).length;`
+      + `if(!n){go();}else{imgs.forEach(function(i){if(!i.complete){function d(){if(--n<=0){go();}}`
+      + `i.addEventListener("load",d);i.addEventListener("error",d);}});}`
+      + `var b=document.getElementById("pdfPrintBtn");if(b){b.addEventListener("click",function(){window.print();});}})();`;
+    const docHtml =
+      `<!doctype html><html lang="${I18N.lang || "ko"}"><head><meta charset="utf-8">`
+      + `<meta name="viewport" content="width=device-width,initial-scale=1">`
+      + `<title>${escapeHTML(t("pdf.docTitle"))}</title>`
+      + `<link rel="stylesheet" href="${katexCss}">`
+      + `<style>${PDF_STYLE}${toolbarCss}</style></head><body>`
+      + `<div class="pdf-toolbar"><button type="button" id="pdfPrintBtn">${escapeHTML(t("set.pdfBtn"))}</button>`
+      + `<span class="hint">${escapeHTML(t("pdf.openHint"))}</span></div>`
+      + cover + deckHtml
+      + `<script src="${katexJs}"><\/script><script src="${autoJs}"><\/script>`
+      + `<script>${runner}<\/script></body></html>`;
+
+    const w = window.open("", "_blank");
+    if (w) {
+      w.document.open();
+      w.document.write(docHtml);
+      w.document.close();
+      toast(t("toast.pdfReady"));
+      return;
+    }
+
+    // 팝업이 막힌 경우(주로 데스크톱): 메인 창 오버레이로 인쇄
     document.getElementById("pdfPrintRoot")?.remove();
     let st = document.getElementById("pdfPrintStyle");
     if (!st) { st = document.createElement("style"); st.id = "pdfPrintStyle"; document.head.appendChild(st); }
@@ -5277,13 +5320,11 @@
       + `#pdfPrintRoot{display:block!important}`
       + PDF_STYLE
       + `}`;
-
     const root = document.createElement("div");
     root.id = "pdfPrintRoot";
     root.innerHTML = cover + deckHtml;
     document.body.appendChild(root);
     try { renderMathIn(root); } catch { /* 수식 렌더 실패는 무시 */ }
-
     const prevTitle = document.title;
     const imgs = [...root.querySelectorAll("img")];
     Promise.all(imgs.map(img => img.complete ? null : new Promise(res => { img.onload = img.onerror = res; })))
