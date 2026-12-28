@@ -5264,51 +5264,40 @@
       + `<h1 class="ttl">${t("pdf.title")}</h1>`
       + `<div class="sub">${t("pdf.summary", { decks: decks.length, cards: totalCards })} · ${Store.todayKey()}</div></section>`;
 
-    const base = document.baseURI;
-    const katexCss = new URL("vendor/katex/katex.min.css", base).href;
-    const katexJs = new URL("vendor/katex/katex.min.js", base).href;
-    const autoJs = new URL("vendor/katex/auto-render.min.js", base).href;
-    const doc = `<!doctype html><html lang="${I18N.lang || "ko"}"><head><meta charset="utf-8">`
-      + `<meta name="viewport" content="width=device-width,initial-scale=1">`
-      + `<title>${escapeHTML(t("pdf.docTitle"))}</title>`
-      + `<link rel="stylesheet" href="${katexCss}">`
-      + `<style>${PDF_STYLE}</style></head><body>${cover}${deckHtml}`
-      + `<script src="${katexJs}"><\/script><script src="${autoJs}"><\/script></body></html>`;
+    // 메인 창에서 바로 인쇄 → PDF. 숨은 iframe보다 모바일·설치형 PWA에서 훨씬 안정적이고,
+    // 이미 로드돼 있는 KaTeX(renderMathIn)와 폰트를 그대로 쓴다.
+    document.getElementById("pdfPrintRoot")?.remove();
+    let st = document.getElementById("pdfPrintStyle");
+    if (!st) { st = document.createElement("style"); st.id = "pdfPrintStyle"; document.head.appendChild(st); }
+    st.textContent =
+      `@media screen{#pdfPrintRoot{display:none}}`
+      + `@media print{`
+      + `html,body{height:auto!important;min-height:0!important;overflow:visible!important;background:#fff!important}`
+      + `body>*:not(#pdfPrintRoot){display:none!important}`
+      + `#pdfPrintRoot{display:block!important}`
+      + PDF_STYLE
+      + `}`;
 
-    const iframe = document.createElement("iframe");
-    iframe.setAttribute("aria-hidden", "true");
-    iframe.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0;";
-    let done = false;
-    const printNow = () => {
-      if (done) return; done = true;
-      const w = iframe.contentWindow;
-      const imgs = [...w.document.images];
-      Promise.all(imgs.map(img => img.complete ? null : new Promise(res => { img.onload = img.onerror = res; })))
-        .then(() => {
-          try {
-            if (typeof w.renderMathInElement === "function") {
-              w.renderMathInElement(w.document.body, {
-                delimiters: [
-                  { left: "$$", right: "$$", display: true },
-                  { left: "\\[", right: "\\]", display: true },
-                  { left: "$", right: "$", display: false },
-                  { left: "\\(", right: "\\)", display: false },
-                ],
-                throwOnError: false,
-                ignoredTags: ["script", "style", "textarea", "pre", "code"],
-              });
-            }
-          } catch { /* 수식 렌더 실패는 무시 */ }
-          try { w.focus(); w.print(); } catch { /* 인쇄 취소/미지원 */ }
-          toast(t("toast.pdfReady"));
-          setTimeout(() => iframe.remove(), 1000);
-        });
-    };
-    iframe.addEventListener("load", () => setTimeout(printNow, 60));
-    document.body.appendChild(iframe);
-    iframe.srcdoc = doc;
-    // 혹시 load 이벤트가 안 와도(일부 환경) 대비해 안전망
-    setTimeout(printNow, 1500);
+    const root = document.createElement("div");
+    root.id = "pdfPrintRoot";
+    root.innerHTML = cover + deckHtml;
+    document.body.appendChild(root);
+    try { renderMathIn(root); } catch { /* 수식 렌더 실패는 무시 */ }
+
+    const prevTitle = document.title;
+    const imgs = [...root.querySelectorAll("img")];
+    Promise.all(imgs.map(img => img.complete ? null : new Promise(res => { img.onload = img.onerror = res; })))
+      .then(() => {
+        const cleanup = () => {
+          document.getElementById("pdfPrintRoot")?.remove();
+          document.title = prevTitle;
+          window.removeEventListener("afterprint", cleanup);
+        };
+        window.addEventListener("afterprint", cleanup);
+        document.title = t("pdf.docTitle"); // 저장되는 PDF 파일 이름
+        toast(t("toast.pdfReady"));
+        try { window.print(); } catch { cleanup(); }
+      });
   }
   $("#btnExportPdf").addEventListener("click", () => exportAllPdf());
 
