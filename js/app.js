@@ -5193,6 +5193,10 @@
     .pdf-img,.note-img,.face-img{max-height:38mm;max-width:62%;margin-top:1.5mm;border-radius:1.5mm;object-fit:contain;display:block}
     .note-img-grid{display:flex;flex-wrap:wrap;gap:2mm}
     .note-img-grid .note-img{max-width:38%}
+    .pdf-card.img-only{display:inline-block;width:49%;vertical-align:top;padding:2mm 0}
+    .pdf-card.img-only .pdf-body{padding:0 2mm}
+    .pdf-card.img-only .pdf-tnum{display:block;font-size:9pt;font-weight:700;color:#ccbfb1;margin-bottom:1mm}
+    .pdf-card.img-only .pdf-img{max-width:100%;max-height:52mm;margin-top:0}
     .face-withimg{display:flex;gap:3mm;align-items:flex-start}
     .face-withimg .face-txt{flex:1 1 auto;min-width:0}
     mark{padding:0 .15em;border-radius:.2em}
@@ -5209,8 +5213,17 @@
     .pdf-empty{color:#b3a99f;font-style:italic}
   `;
 
+  // html에 (태그·공백 뺀) 실제 글자가 있는지
+  const pdfHasText = (html) => !!String(html || "").replace(/<[^>]*>/g, "").replace(/&nbsp;/gi, " ").trim();
+
   function pdfCardHTML(card, n) {
     const imgTag = (id) => { const src = id ? Store.getMedia(id) : null; return src ? `<img class="pdf-img" src="${src}" alt="">` : ""; };
+    // 글자 없이 사진만 있는 기본 카드 → 작은 타일로(나란히 배치됨)
+    if (card.type === "basic" && !pdfHasText(card.front) && !pdfHasText(card.back)
+        && (card.frontImageId || card.backImageId)) {
+      return `<div class="pdf-card img-only"><div class="pdf-body"><span class="pdf-tnum">${n}</span>`
+        + `${imgTag(card.frontImageId)}${imgTag(card.backImageId)}</div></div>`;
+    }
     let inner;
     if (card.type === "cloze") {
       inner = `<div class="pdf-q">${renderClozeAll(card.front)}</div>`;
@@ -5244,7 +5257,24 @@
       const all = Store.cardsOf(deck.id);
       const cards = orderByImport(all, all);
       let body = "", lastSec = null, n = 0;
+      const seen = new Set(); // 노트(오클루전·빈칸) 1개만, 역방향 중복 제거
+      const normTxt = (h) => String(h || "").replace(/<[^>]*>/g, "").replace(/&nbsp;/gi, " ").replace(/\s+/g, " ").trim();
       for (const card of cards) {
+        // 같은 노트에서 나온 형제 카드(이미지 가리기·빈칸)는 하나만 싣는다
+        if (card.type === "occlusion") {
+          const k = "occ:" + (card.occNoteId || ("img:" + (card.imageId || card.id)));
+          if (seen.has(k)) continue; seen.add(k);
+        } else if (card.type === "cloze") {
+          const k = "cloze:" + (card.clozeNoteId || card.id);
+          if (seen.has(k)) continue; seen.add(k);
+        } else if (card.type === "basic") {
+          // 앞뒤를 뒤집어 만든 역방향 카드는 중복으로 싣지 않는다
+          const f = normTxt(card.front), b = normTxt(card.back);
+          const fi = card.frontImageId || "", bi = card.backImageId || "";
+          const revKey = `rev:${b}\u0000${f}\u0000${bi}\u0000${fi}`;
+          if (seen.has(revKey)) continue;
+          seen.add(`rev:${f}\u0000${b}\u0000${fi}\u0000${bi}`);
+        }
         const sec = card.section || "";
         if (sec !== lastSec) { lastSec = sec; if (sec) body += `<h2 class="pdf-sec">${escapeHTML(sec)}</h2>`; }
         body += pdfCardHTML(card, ++n);
