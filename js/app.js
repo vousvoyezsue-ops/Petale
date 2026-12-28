@@ -5170,29 +5170,29 @@
   const PDF_STYLE = `
     *{box-sizing:border-box}
     html{-webkit-print-color-adjust:exact;print-color-adjust:exact}
-    body{margin:0;color:#2b2724;line-height:1.65;font-size:12pt;
+    body{margin:0;color:#2b2724;line-height:1.5;font-size:10.5pt;
       font-family:"Apple SD Gothic Neo","Pretendard","Noto Sans KR",-apple-system,BlinkMacSystemFont,"Malgun Gothic","맑은 고딕",system-ui,sans-serif}
-    @page{size:A4;margin:18mm 16mm}
+    @page{size:A4;margin:14mm 14mm}
     img{max-width:100%;height:auto}
-    .pdf-cover{display:flex;flex-direction:column;justify-content:center;align-items:center;min-height:86vh;text-align:center;page-break-after:always}
-    .pdf-cover .brand{font-size:15pt;letter-spacing:.34em;color:#c97f97;text-transform:uppercase;margin-bottom:12mm}
-    .pdf-cover .ttl{font-size:30pt;font-weight:800;color:#3a332e;margin:0}
-    .pdf-cover .sub{margin-top:7mm;font-size:12pt;color:#8a8078}
-    .pdf-deck{page-break-before:always}
-    .pdf-kicker{font-size:9.5pt;color:#b2a498;letter-spacing:.02em;margin-bottom:1.5mm}
-    .pdf-deck-title{font-size:21pt;font-weight:800;margin:0;color:#3a332e;border-bottom:2px solid #ecdfd4;padding-bottom:3mm}
-    .pdf-deck-desc{color:#7c726a;margin:2.5mm 0 0}
-    .pdf-deck-meta{font-size:9.5pt;color:#b2a498;margin:1.5mm 0 5mm}
-    .pdf-sec{font-size:13.5pt;font-weight:700;color:#c97f97;margin:7mm 0 3mm;padding-left:3mm;border-left:4px solid #e7bccb}
-    .pdf-card{display:flex;gap:4mm;padding:3.5mm 0;border-bottom:1px solid #f0e8e0;page-break-inside:avoid}
-    .pdf-num{flex:0 0 auto;min-width:7mm;font-size:10pt;font-weight:700;color:#ccbfb1}
+    .pdf-cover{display:flex;align-items:baseline;gap:4mm;flex-wrap:wrap;padding-bottom:4mm;margin-bottom:5mm;border-bottom:2px solid #ecdfd4}
+    .pdf-cover .brand{font-size:10pt;letter-spacing:.3em;color:#c97f97;text-transform:uppercase}
+    .pdf-cover .ttl{font-size:17pt;font-weight:800;color:#3a332e;margin:0}
+    .pdf-cover .sub{font-size:9.5pt;color:#8a8078;margin-left:auto}
+    .pdf-deck{margin-top:7mm}
+    .pdf-kicker{font-size:9pt;color:#b2a498;letter-spacing:.02em;margin-bottom:1mm}
+    .pdf-deck-title{font-size:15pt;font-weight:800;margin:0;color:#3a332e;border-bottom:2px solid #ecdfd4;padding-bottom:2mm;break-after:avoid}
+    .pdf-deck-desc{color:#7c726a;margin:1.5mm 0 0;font-size:9.5pt}
+    .pdf-deck-meta{font-size:9pt;color:#b2a498;margin:1mm 0 2.5mm}
+    .pdf-sec{font-size:11.5pt;font-weight:700;color:#c97f97;margin:4mm 0 1.5mm;padding-left:2.5mm;border-left:4px solid #e7bccb;break-after:avoid}
+    .pdf-card{display:flex;gap:3mm;padding:2mm 0;border-bottom:1px solid #f0e8e0;break-inside:avoid;page-break-inside:avoid}
+    .pdf-num{flex:0 0 auto;min-width:6mm;font-size:9pt;font-weight:700;color:#ccbfb1}
     .pdf-body{flex:1 1 auto;min-width:0}
     .pdf-q{font-weight:700;color:#2b2724}
-    .pdf-a{margin-top:2mm;padding-left:3mm;border-left:3px solid #d8e3b8;color:#4a453f}
-    .pdf-note{margin-top:2.5mm;padding:2.5mm 3mm;background:#faf6ef;border-radius:2mm;font-size:10.5pt;color:#6f655c}
-    .pdf-img,.note-img,.face-img{max-height:72mm;margin-top:2mm;border-radius:1.5mm;object-fit:contain;display:block}
+    .pdf-a{margin-top:1.2mm;padding-left:2.5mm;border-left:3px solid #d8e3b8;color:#4a453f}
+    .pdf-note{margin-top:1.5mm;padding:1.8mm 2.5mm;background:#faf6ef;border-radius:2mm;font-size:9.5pt;color:#6f655c}
+    .pdf-img,.note-img,.face-img{max-height:38mm;max-width:62%;margin-top:1.5mm;border-radius:1.5mm;object-fit:contain;display:block}
     .note-img-grid{display:flex;flex-wrap:wrap;gap:2mm}
-    .note-img-grid .note-img{max-width:48%}
+    .note-img-grid .note-img{max-width:38%}
     .face-withimg{display:flex;gap:3mm;align-items:flex-start}
     .face-withimg .face-txt{flex:1 1 auto;min-width:0}
     mark{padding:0 .15em;border-radius:.2em}
