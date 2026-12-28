@@ -5219,6 +5219,13 @@
 
   function pdfCardHTML(card, n) {
     const imgTag = (id) => { const src = id ? Store.getMedia(id) : null; return src ? `<img class="pdf-img" src="${src}" alt="">` : ""; };
+    // 이미지 가리기 카드 → 그림이라서 작은 타일로 나란히 배치. 머리말 있으면 위에.
+    if (card.type === "occlusion") {
+      const cap = card.front ? escapeHTML(card.front) : "";
+      return `<div class="pdf-card img-only"><div class="pdf-body"><span class="pdf-tnum">${n}</span>`
+        + (cap ? `<div class="pdf-cap">${cap}</div>` : "")
+        + `${imgTag(card.imageId)}</div></div>`;
+    }
     // 사진이 중심인 기본 카드(글자가 거의 없음) → 작은 타일로 나란히 배치. 짧은 라벨은 사진 위에.
     if (card.type === "basic" && (card.frontImageId || card.backImageId)) {
       const stripLen = (h) => String(h || "").replace(/<[^>]*>/g, "").replace(/&nbsp;/gi, " ").trim().length;
@@ -5235,8 +5242,6 @@
       inner = `<div class="pdf-q">${renderClozeAll(card.front)}</div>`;
     } else if (card.type === "select") {
       inner = selectStaticHTML(card, true);
-    } else if (card.type === "occlusion") {
-      inner = `${card.front ? `<div class="pdf-q">${escapeHTML(card.front)}</div>` : ""}${imgTag(card.imageId)}`;
     } else { // basic
       inner = `<div class="pdf-q">${sanitizeRichHTML(card.front)}${imgTag(card.frontImageId)}</div>`
         + `<div class="pdf-a">${sanitizeRichHTML(card.back)}${imgTag(card.backImageId)}</div>`;
