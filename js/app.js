@@ -5159,6 +5159,148 @@
   $("#btnImport").addEventListener("click", () => $("#importFile").click());
   $("#btnImport2").addEventListener("click", () => $("#importFile").click());
 
+  /* ══════════ 모든 덱 → 읽기 편한 PDF 노트(인쇄 → PDF로 저장) ══════════ */
+  const PDF_STYLE = `
+    *{box-sizing:border-box}
+    html{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    body{margin:0;color:#2b2724;line-height:1.65;font-size:12pt;
+      font-family:"Apple SD Gothic Neo","Pretendard","Noto Sans KR",-apple-system,BlinkMacSystemFont,"Malgun Gothic","맑은 고딕",system-ui,sans-serif}
+    @page{size:A4;margin:18mm 16mm}
+    img{max-width:100%;height:auto}
+    .pdf-cover{display:flex;flex-direction:column;justify-content:center;align-items:center;min-height:86vh;text-align:center;page-break-after:always}
+    .pdf-cover .brand{font-size:15pt;letter-spacing:.34em;color:#c97f97;text-transform:uppercase;margin-bottom:12mm}
+    .pdf-cover .ttl{font-size:30pt;font-weight:800;color:#3a332e;margin:0}
+    .pdf-cover .sub{margin-top:7mm;font-size:12pt;color:#8a8078}
+    .pdf-deck{page-break-before:always}
+    .pdf-kicker{font-size:9.5pt;color:#b2a498;letter-spacing:.02em;margin-bottom:1.5mm}
+    .pdf-deck-title{font-size:21pt;font-weight:800;margin:0;color:#3a332e;border-bottom:2px solid #ecdfd4;padding-bottom:3mm}
+    .pdf-deck-desc{color:#7c726a;margin:2.5mm 0 0}
+    .pdf-deck-meta{font-size:9.5pt;color:#b2a498;margin:1.5mm 0 5mm}
+    .pdf-sec{font-size:13.5pt;font-weight:700;color:#c97f97;margin:7mm 0 3mm;padding-left:3mm;border-left:4px solid #e7bccb}
+    .pdf-card{display:flex;gap:4mm;padding:3.5mm 0;border-bottom:1px solid #f0e8e0;page-break-inside:avoid}
+    .pdf-num{flex:0 0 auto;min-width:7mm;font-size:10pt;font-weight:700;color:#ccbfb1}
+    .pdf-body{flex:1 1 auto;min-width:0}
+    .pdf-q{font-weight:700;color:#2b2724}
+    .pdf-a{margin-top:2mm;padding-left:3mm;border-left:3px solid #d8e3b8;color:#4a453f}
+    .pdf-note{margin-top:2.5mm;padding:2.5mm 3mm;background:#faf6ef;border-radius:2mm;font-size:10.5pt;color:#6f655c}
+    .pdf-img,.note-img,.face-img{max-height:72mm;margin-top:2mm;border-radius:1.5mm;object-fit:contain;display:block}
+    .note-img-grid{display:flex;flex-wrap:wrap;gap:2mm}
+    .note-img-grid .note-img{max-width:48%}
+    .face-withimg{display:flex;gap:3mm;align-items:flex-start}
+    .face-withimg .face-txt{flex:1 1 auto;min-width:0}
+    mark{padding:0 .15em;border-radius:.2em}
+    strong{font-weight:800}
+    .cloze-answer{background:#d8ecc4;color:#3f6b25;border-radius:.2em;padding:0 .18em;font-weight:600}
+    .cloze-cell .cloze-blank{display:none}
+    .select-prompt{font-weight:700}
+    .select-opts{margin-top:2mm;display:flex;flex-direction:column;gap:1.6mm}
+    .sel-opt{display:flex;align-items:center;gap:2mm}
+    .sel-box{width:3.4mm;height:3.4mm;border:1.5px solid #cabfb1;border-radius:1mm;flex:0 0 auto}
+    .sel-opt.correct .sel-box{background:#8bbf5a;border-color:#8bbf5a}
+    .sel-opt.correct .sel-text{font-weight:700;color:#3f6b25}
+    .sel-opt.correct::after{content:" ✓";color:#6aa23e}
+    .pdf-empty{color:#b3a99f;font-style:italic}
+  `;
+
+  function pdfCardHTML(card, n) {
+    const imgTag = (id) => { const src = id ? Store.getMedia(id) : null; return src ? `<img class="pdf-img" src="${src}" alt="">` : ""; };
+    let inner;
+    if (card.type === "cloze") {
+      inner = `<div class="pdf-q">${renderClozeAll(card.front)}</div>`;
+    } else if (card.type === "select") {
+      inner = selectStaticHTML(card, true);
+    } else if (card.type === "occlusion") {
+      inner = `${card.front ? `<div class="pdf-q">${escapeHTML(card.front)}</div>` : ""}${imgTag(card.imageId)}`;
+    } else { // basic
+      inner = `<div class="pdf-q">${sanitizeRichHTML(card.front)}${imgTag(card.frontImageId)}</div>`
+        + `<div class="pdf-a">${sanitizeRichHTML(card.back)}${imgTag(card.backImageId)}</div>`;
+    }
+    const hasNoteTxt = card.notes && card.notes.trim();
+    const noteImgs = noteImagesHTML(card);
+    const note = (hasNoteTxt || noteImgs)
+      ? `<div class="pdf-note">${hasNoteTxt ? `<div class="pdf-note-txt">${sanitizeRichHTML(card.notes)}</div>` : ""}${noteImgs}</div>`
+      : "";
+    return `<div class="pdf-card"><div class="pdf-num">${n}</div><div class="pdf-body">${inner}${note}</div></div>`;
+  }
+
+  function exportAllPdf() {
+    const decks = sortDecks(Store.state.decks);
+    if (!decks.length) { toast(t("toast.pdfNoDecks")); return; }
+
+    let totalCards = 0;
+    let deckHtml = "";
+    for (const deck of decks) {
+      const all = Store.cardsOf(deck.id);
+      const cards = orderByImport(all, all);
+      let body = "", lastSec = null, n = 0;
+      for (const card of cards) {
+        const sec = card.section || "";
+        if (sec !== lastSec) { lastSec = sec; if (sec) body += `<h2 class="pdf-sec">${escapeHTML(sec)}</h2>`; }
+        body += pdfCardHTML(card, ++n);
+      }
+      totalCards += n;
+      const trail = deck.folderId ? folderTrail(deck.folderId).map(f => escapeHTML(f.name)).join(" › ") : "";
+      deckHtml += `<section class="pdf-deck">`
+        + (trail ? `<div class="pdf-kicker">${trail}</div>` : "")
+        + `<h1 class="pdf-deck-title">${escapeHTML(deck.name)}</h1>`
+        + (deck.desc ? `<p class="pdf-deck-desc">${escapeHTML(deck.desc)}</p>` : "")
+        + `<div class="pdf-deck-meta">${t("pdf.deckMeta", { n })}</div>`
+        + (body || `<p class="pdf-empty">${t("pdf.empty")}</p>`)
+        + `</section>`;
+    }
+
+    const cover = `<section class="pdf-cover"><div class="brand">Petale</div>`
+      + `<h1 class="ttl">${t("pdf.title")}</h1>`
+      + `<div class="sub">${t("pdf.summary", { decks: decks.length, cards: totalCards })} · ${Store.todayKey()}</div></section>`;
+
+    const base = document.baseURI;
+    const katexCss = new URL("vendor/katex/katex.min.css", base).href;
+    const katexJs = new URL("vendor/katex/katex.min.js", base).href;
+    const autoJs = new URL("vendor/katex/auto-render.min.js", base).href;
+    const doc = `<!doctype html><html lang="${I18N.lang || "ko"}"><head><meta charset="utf-8">`
+      + `<meta name="viewport" content="width=device-width,initial-scale=1">`
+      + `<title>${escapeHTML(t("pdf.docTitle"))}</title>`
+      + `<link rel="stylesheet" href="${katexCss}">`
+      + `<style>${PDF_STYLE}</style></head><body>${cover}${deckHtml}`
+      + `<script src="${katexJs}"><\/script><script src="${autoJs}"><\/script></body></html>`;
+
+    const iframe = document.createElement("iframe");
+    iframe.setAttribute("aria-hidden", "true");
+    iframe.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0;";
+    let done = false;
+    const printNow = () => {
+      if (done) return; done = true;
+      const w = iframe.contentWindow;
+      const imgs = [...w.document.images];
+      Promise.all(imgs.map(img => img.complete ? null : new Promise(res => { img.onload = img.onerror = res; })))
+        .then(() => {
+          try {
+            if (typeof w.renderMathInElement === "function") {
+              w.renderMathInElement(w.document.body, {
+                delimiters: [
+                  { left: "$$", right: "$$", display: true },
+                  { left: "\\[", right: "\\]", display: true },
+                  { left: "$", right: "$", display: false },
+                  { left: "\\(", right: "\\)", display: false },
+                ],
+                throwOnError: false,
+                ignoredTags: ["script", "style", "textarea", "pre", "code"],
+              });
+            }
+          } catch { /* 수식 렌더 실패는 무시 */ }
+          try { w.focus(); w.print(); } catch { /* 인쇄 취소/미지원 */ }
+          toast(t("toast.pdfReady"));
+          setTimeout(() => iframe.remove(), 1000);
+        });
+    };
+    iframe.addEventListener("load", () => setTimeout(printNow, 60));
+    document.body.appendChild(iframe);
+    iframe.srcdoc = doc;
+    // 혹시 load 이벤트가 안 와도(일부 환경) 대비해 안전망
+    setTimeout(printNow, 1500);
+  }
+  $("#btnExportPdf").addEventListener("click", exportAllPdf);
+
   // 이미 공개한 덱들을 전부 다시 올린다 → 소제목(장)·과목 문서가 공유본에 반영됨
   $("#btnResyncShared").addEventListener("click", async () => {
     if (!Social.profile) { toast(t("share.needLogin")); return; }
