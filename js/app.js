@@ -2328,6 +2328,13 @@
     toast(t("toast.decksExported", { n }));
   });
 
+  // 선택한 덱들만 하나의 PDF 노트로 만들기
+  $("#bulkPdf").addEventListener("click", () => {
+    const ids = [...selectedDecks];
+    if (!ids.length) return;
+    exportAllPdf(ids);
+  });
+
   /* ══════════ 덱 상세 ══════════ */
   function renderDeck() {
     const deck = Store.getDeck(currentDeckId);
@@ -5223,8 +5230,12 @@
     return `<div class="pdf-card"><div class="pdf-num">${n}</div><div class="pdf-body">${inner}${note}</div></div>`;
   }
 
-  function exportAllPdf() {
-    const decks = sortDecks(Store.state.decks);
+  function exportAllPdf(ids) {
+    // ids가 주어지면 선택한 덱만, 아니면 전체 덱을 PDF 노트로 만든다.
+    const pool = (ids && ids.length)
+      ? ids.map(id => Store.getDeck(id)).filter(Boolean)
+      : Store.state.decks;
+    const decks = sortDecks(pool);
     if (!decks.length) { toast(t("toast.pdfNoDecks")); return; }
 
     let totalCards = 0;
@@ -5299,7 +5310,7 @@
     // 혹시 load 이벤트가 안 와도(일부 환경) 대비해 안전망
     setTimeout(printNow, 1500);
   }
-  $("#btnExportPdf").addEventListener("click", exportAllPdf);
+  $("#btnExportPdf").addEventListener("click", () => exportAllPdf());
 
   // 이미 공개한 덱들을 전부 다시 올린다 → 소제목(장)·과목 문서가 공유본에 반영됨
   $("#btnResyncShared").addEventListener("click", async () => {
